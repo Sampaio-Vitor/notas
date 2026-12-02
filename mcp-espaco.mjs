@@ -2,7 +2,7 @@
 // the space (MCP_TOKENS="robo:<token>:ana"); the space comes from the token, never from an
 // argument. Pure functions: the state goes in, the result and the operations to commit come out.
 import {createHash} from 'node:crypto';
-import {live, sortedSections, origin, occurrenceId, repeatsOn, weekday, toMinutes, fromMinutes, overdueTasks, scheduledTasks, itemKey, linkedCard, tasksForDay, meetingEnd, shiftMonth, own, RESERVED_IDS, billDueDate, monthBills, taskSteps, taskDoneOps, liveMemos, sortMemos, searchMemos, memoTitle, memoStamp, MEMO_MAX, MEMO_TITLE_MAX, TRASH_DAYS} from './public/model.js';
+import {live, sortedSections, origin, occurrenceId, repeatsOn, weekday, toMinutes, fromMinutes, overdueTasks, scheduledTasks, itemKey, linkedCard, tasksForDay, meetingEnd, shiftMonth, own, RESERVED_IDS, billDueDate, monthBills, taskSteps, taskDoneOps, taskDetails, detailsKey, detailsAt, detailsCarryOps, repeatDetailsKey, DETAILS_MAX, liveMemos, sortMemos, searchMemos, memoTitle, memoStamp, MEMO_MAX, MEMO_TITLE_MAX, TRASH_DAYS} from './public/model.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/, MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const money = n => new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'}).format((n || 0) / 100).replace(/ /g, ' ');
@@ -19,23 +19,27 @@ const reuniaoArg = {type: 'boolean', description: 'true: é uma reunião (aparec
 const RULES = ['diaria', 'dias_uteis', 'semanal', 'quinzenal', 'mensal'];
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
 const notaIdArg = {type: 'string', minLength: 1, maxLength: 200, description: 'O id que notas_listar devolveu.'};
+const detalhesArg = {type: 'string', maxLength: DETAILS_MAX, description: 'Opcional. Detalhes da tarefa em Markdown: contexto, links, anotações e decisões (até ' + DETAILS_MAX + ' caracteres). Não são passos: o que precisa ser feito vai em passos no app.'};
 const notaSecaoArg = {type: 'string', maxLength: 100, description: 'Nome de uma seção, as mesmas das tarefas (maiúsculas e acentos não importam). "" é sem seção.'};
 const repetirArg = stop => ({type: 'object', description: `Repetição. regra: diaria (todo dia), dias_uteis (seg a sex), semanal (nos "dias"), quinzenal (a cada 2 semanas, nos "dias", contando da primeira ocorrência), mensal (no "dia_do_mes")${stop ? ' ou nao (para de repetir)' : ''}. Sem "dias", o dia da semana da tarefa; sem "dia_do_mes", o dia do mês dela. Ex.: {"regra": "semanal", "dias": ["seg", "qua"]}.`,
   properties: {regra: {type: 'string', enum: stop ? [...RULES, 'nao'] : RULES}, dias: {type: 'array', items: {type: 'string', enum: WEEKDAYS}, minItems: 1, maxItems: 7}, dia_do_mes: {type: 'integer', minimum: 1, maximum: 31}}, required: ['regra']});
 export const SPACE_TOOLS = [
   {name: 'tarefas_dia', title: 'Tarefas de um dia',
-    description: 'As tarefas de um dia (padrão: hoje), por seção, na ordem das seções. Inclui as que as repetições vão criar nesse dia. Cada tarefa traz id, texto, feita, horario e repete; a que tem passos (checklist dentro da tarefa) traz passos, com texto e feito.',
+    description: 'As tarefas de um dia (padrão: hoje), por seção, na ordem das seções. Inclui as que as repetições vão criar nesse dia. Cada tarefa traz id, texto, feita, horario e repete; a que tem passos (checklist dentro da tarefa) traz passos, com texto e feito; a que tem detalhes (texto em Markdown) traz tem_detalhes=true, e o texto vem pelo tarefa_ler.',
     inputSchema: {type: 'object', properties: {data: {type: 'string', description: 'AAAA-MM-DD; sem ela, hoje.'}}}, annotations: {readOnlyHint: true}},
   {name: 'tarefas_backlog', title: 'Backlog e o que ficou para trás',
-    description: 'O backlog por seção, as tarefas que ficaram para trás (de dias passados, não feitas) e as agendadas para os próximos dias.',
+    description: 'O backlog por seção, as tarefas que ficaram para trás (de dias passados, não feitas) e as agendadas para os próximos dias. As tarefas vêm como em tarefas_dia.',
     inputSchema: {type: 'object', properties: {}}, annotations: {readOnlyHint: true}},
+  {name: 'tarefa_ler', title: 'Ler tarefa',
+    description: 'Uma tarefa pelo id que tarefas_dia ou tarefas_backlog devolveu, com os passos e os detalhes inteiros (Markdown; "" quando não tem). detalhes_em é quando os detalhes mudaram (ISO 8601) e detalhes_por o agente que os escreveu por último (ausente quando foi a pessoa). Numa ocorrência de repetição, os detalhes são os da repetição inteira. Leia antes de editar os detalhes com detalhes_trocar.',
+    inputSchema: {type: 'object', properties: {id: {type: 'string', minLength: 1, maxLength: 200}}, required: ['id']}, annotations: {readOnlyHint: true}},
   {name: 'tarefa_criar', title: 'Criar tarefa',
-    description: 'Cria uma tarefa ou reunião, que pode se repetir. "quando": hoje, amanha, backlog ou AAAA-MM-DD. "secao" pelo nome (maiúsculas e acentos não importam); sem ela, a primeira seção; se não existir, o erro traz as seções. "horario" (HH:MM) só se a pessoa disse um, e só com dia: tarefa no backlog não tem horário. "fim" (HH:MM) é o fim da reunião; sem ele, 30 minutos depois do horario. "reuniao": true para reunião (vai para a Agenda do app), só com dia. "repetir": a regra de repetição, que começa no dia de "quando" (hoje ou depois); veja o campo. "chave": um identificador único deste pedido; repetir a chamada com a mesma chave (depois de um erro de rede, por exemplo) devolve a tarefa já criada, com repetida=true, em vez de criar outra. Devolve o id; com repetição, o id da primeira ocorrência e a regra em "repete".',
-    inputSchema: {type: 'object', properties: {texto: {type: 'string', minLength: 1, maxLength: 500}, quando: quandoArg, secao: {type: 'string', maxLength: 100}, horario: {type: 'string', description: 'HH:MM; não vale com quando=backlog.'}, fim: fimArg, reuniao: reuniaoArg, repetir: repetirArg(false), chave: {type: 'string', minLength: 1, maxLength: 200, description: 'Opcional. Chave de idempotência: a mesma chave cria a tarefa uma vez só.'}}, required: ['texto', 'quando']},
+    description: 'Cria uma tarefa ou reunião, que pode se repetir. "quando": hoje, amanha, backlog ou AAAA-MM-DD. "secao" pelo nome (maiúsculas e acentos não importam); sem ela, a primeira seção; se não existir, o erro traz as seções. "horario" (HH:MM) só se a pessoa disse um, e só com dia: tarefa no backlog não tem horário. "fim" (HH:MM) é o fim da reunião; sem ele, 30 minutos depois do horario. "reuniao": true para reunião (vai para a Agenda do app), só com dia. "repetir": a regra de repetição, que começa no dia de "quando" (hoje ou depois); veja o campo. "detalhes" (opcional): contexto em Markdown; numa repetição, valem para ela inteira. "chave": um identificador único deste pedido; repetir a chamada com a mesma chave (depois de um erro de rede, por exemplo) devolve a tarefa já criada, com repetida=true, em vez de criar outra. Devolve o id; com repetição, o id da primeira ocorrência e a regra em "repete".',
+    inputSchema: {type: 'object', properties: {texto: {type: 'string', minLength: 1, maxLength: 500}, quando: quandoArg, secao: {type: 'string', maxLength: 100}, horario: {type: 'string', description: 'HH:MM; não vale com quando=backlog.'}, fim: fimArg, reuniao: reuniaoArg, repetir: repetirArg(false), detalhes: detalhesArg, chave: {type: 'string', minLength: 1, maxLength: 200, description: 'Opcional. Chave de idempotência: a mesma chave cria a tarefa uma vez só.'}}, required: ['texto', 'quando']},
     annotations: {readOnlyHint: false, destructiveHint: false}},
   {name: 'tarefa_editar', title: 'Editar tarefa',
-    description: 'Muda uma tarefa pelo id que tarefas_dia ou tarefas_backlog devolveu: texto, secao, horario, fim, reuniao e repetir. Só os campos enviados mudam; o dia muda pelo tarefa_mover. horario "" tira o horário. Numa ocorrência de repetição, a mudança vale para a repetição inteira, como no app. "repetir" com uma regra faz a tarefa se repetir a partir do dia dela (ou troca a regra); {"regra": "nao"} para de repetir e deixa esta ocorrência como tarefa avulsa.',
-    inputSchema: {type: 'object', properties: {id: {type: 'string', minLength: 1, maxLength: 200}, texto: {type: 'string', minLength: 1, maxLength: 500}, secao: {type: 'string', maxLength: 100}, horario: {type: 'string', description: 'HH:MM, ou "" para tirar.'}, fim: fimArg, reuniao: reuniaoArg, repetir: repetirArg(true)}, required: ['id']},
+    description: 'Muda uma tarefa pelo id que tarefas_dia ou tarefas_backlog devolveu: texto, secao, horario, fim, reuniao e repetir. Só os campos enviados mudam; o dia muda pelo tarefa_mover. horario "" tira o horário. Numa ocorrência de repetição, a mudança vale para a repetição inteira, como no app. "repetir" com uma regra faz a tarefa se repetir a partir do dia dela (ou troca a regra); {"regra": "nao"} para de repetir e deixa esta ocorrência como tarefa avulsa. Detalhes (Markdown, opcionais), com um destes três: "detalhes_acrescentar" (põe no fim, numa linha nova; o melhor para registrar andamento), "detalhes_trocar" ({"de": trecho exato que está nos detalhes, "para": o novo}; leia com tarefa_ler antes) ou "detalhes" (troca o texto inteiro, apagando o que a pessoa escreveu; "" tira os detalhes). Numa ocorrência de repetição, os detalhes são os da repetição inteira.',
+    inputSchema: {type: 'object', properties: {id: {type: 'string', minLength: 1, maxLength: 200}, texto: {type: 'string', minLength: 1, maxLength: 500}, secao: {type: 'string', maxLength: 100}, horario: {type: 'string', description: 'HH:MM, ou "" para tirar.'}, fim: fimArg, reuniao: reuniaoArg, repetir: repetirArg(true), detalhes: {...detalhesArg, description: 'O texto inteiro dos detalhes, em Markdown; "" tira.'}, detalhes_acrescentar: {type: 'string', minLength: 1, maxLength: DETAILS_MAX}, detalhes_trocar: {type: 'object', properties: {de: {type: 'string', minLength: 1, maxLength: DETAILS_MAX}, para: {type: 'string', maxLength: DETAILS_MAX}}, required: ['de', 'para']}}, required: ['id']},
     annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: true}},
   {name: 'tarefa_concluir', title: 'Concluir tarefa',
     description: 'Marca uma tarefa como feita (ou desmarca, com feita=false), pelo id que tarefas_dia ou tarefas_backlog devolveu. Marcar como feita marca também os passos que faltavam, como no app. Uma ocorrência de repetição ainda não gravada é gravada antes, como no app.',
@@ -77,7 +81,7 @@ const liveSection = (state, id) => { const s = own(state.sections, id); return s
 const sectionName = (state, id) => liveSection(state, id)?.name || 'Sem seção';
 const taskOut = (state, t) => {
   const steps = taskSteps(state, t);
-  return {id: t.id, texto: t.text, secao: sectionName(state, t.section), feita: !!t.done, horario: t.time || null, ...timing(t), repete: !!t.repeat, ...(steps.length ? {passos: steps.map(s => ({texto: s.text, feito: !!s.done}))} : {})};
+  return {id: t.id, texto: t.text, secao: sectionName(state, t.section), feita: !!t.done, horario: t.time || null, ...timing(t), repete: !!t.repeat, ...(steps.length ? {passos: steps.map(s => ({texto: s.text, feito: !!s.done}))} : {}), ...(taskDetails(state, t) ? {tem_detalhes: true} : {})};
 };
 const byTime = list => [...list].sort((a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || '').localeCompare(b.time || ''));
 
@@ -177,6 +181,16 @@ function memoText(value, field) {
   if (typeof value !== 'string') throw Error(`${field} deve ser um texto em Markdown`);
   return lines(value).replace(/\s+$/, '');
 }
+// The text with one exact passage replaced ({"de": ..., "para": ...}), which must show up once.
+function swapped(body, t, {field, where, reread}) {
+  if (typeof t !== 'object' || t === null || Array.isArray(t) || typeof t.de !== 'string' || typeof t.para !== 'string') throw Error(`${field} deve ser {"de": "trecho que está ${where}", "para": "o novo trecho"}`);
+  const from = lines(t.de), to = lines(t.para);
+  if (!from) throw Error(`${field}.de está vazio`);
+  const count = body.split(from).length - 1;
+  if (!count) throw Error(`o trecho em ${field}.de não está ${where} (precisa ser igual, com os mesmos espaços e quebras de linha); leia de novo com ${reread}`);
+  if (count > 1) throw Error(`o trecho em ${field}.de aparece ${count} vezes ${where}; mande um trecho maior, que apareça uma vez só`);
+  return body.replace(from, () => to).replace(/\s+$/, '');
+}
 function fits(body) {
   if (body.length > MEMO_MAX) throw Error(`a nota ficaria com ${body.length} caracteres; o limite é ${MEMO_MAX}`);
   return body;
@@ -230,16 +244,7 @@ function memoTool(state, name, args, newId, agent, now) {
       if (!more.trim()) throw Error('acrescentar está vazio');
       body = body ? `${body}\n${more}` : more.replace(/^\n+/, '');
     }
-    if (modes[0] === 'trocar') {
-      const t = args.trocar;
-      if (typeof t !== 'object' || Array.isArray(t) || typeof t.de !== 'string' || typeof t.para !== 'string') throw Error('trocar deve ser {"de": "trecho que está na nota", "para": "o novo trecho"}');
-      const from = lines(t.de), to = lines(t.para);
-      if (!from) throw Error('trocar.de está vazio');
-      const count = body.split(from).length - 1;
-      if (!count) throw Error('o trecho em trocar.de não está na nota (precisa ser igual, com os mesmos espaços e quebras de linha); leia a nota de novo com nota_ler');
-      if (count > 1) throw Error(`o trecho em trocar.de aparece ${count} vezes na nota; mande um trecho maior, que apareça uma vez só`);
-      body = body.replace(from, () => to).replace(/\s+$/, '');
-    }
+    if (modes[0] === 'trocar') body = swapped(body, args.trocar, {field: 'trocar', where: 'na nota', reread: 'nota_ler'});
     if (fits(body) !== (m.body || '')) patch.body = body;
     if (given('secao')) { const section = memoSectionId(state, args.secao); if (section !== (liveSection(state, m.section)?.id || '')) patch.section = section; }
     if (given('fixada') && flag(args.fixada, 'fixada') !== !!m.pinned) patch.pinned = args.fixada;
@@ -255,6 +260,28 @@ function memoTool(state, name, args, newId, agent, now) {
   }
   return null;
 }
+
+// ----- Detalhes -----
+function detailsFit(body) {
+  if (body.length > DETAILS_MAX) throw Error(`os detalhes ficariam com ${body.length} caracteres; o limite é ${DETAILS_MAX}`);
+  return body;
+}
+// The details after the change asked for (detalhes, detalhes_acrescentar or detalhes_trocar), or
+// undefined when none was.
+function editedDetails(before, args) {
+  const given = k => args[k] !== undefined && args[k] !== null;
+  const modes = ['detalhes', 'detalhes_acrescentar', 'detalhes_trocar'].filter(given);
+  if (!modes.length) return undefined;
+  if (modes.length > 1) throw Error(`mande só um de detalhes, detalhes_acrescentar ou detalhes_trocar (vieram ${modes.join(' e ')})`);
+  if (modes[0] === 'detalhes') return detailsFit(memoText(args.detalhes, 'detalhes'));
+  if (modes[0] === 'detalhes_acrescentar') {
+    const more = memoText(args.detalhes_acrescentar, 'detalhes_acrescentar');
+    if (!more.trim()) throw Error('detalhes_acrescentar está vazio');
+    return detailsFit(before ? `${before}\n${more}` : more.replace(/^\n+/, ''));
+  }
+  return detailsFit(swapped(before, args.detalhes_trocar, {field: 'detalhes_trocar', where: 'nos detalhes', reread: 'tarefa_ler'}));
+}
+const detailsOut = d => ({detalhes: d?.body || '', ...(d ? {detalhes_em: isoTime(d.edited), ...(d.agent ? {detalhes_por: d.agent} : {})} : {})});
 
 // The rule's fields in a repeat (the app's form: days as weekday digits, Sunday 0; weeks 2 for
 // every other week, counted from the first occurrence on a chosen day; monthDay for monthly).
@@ -327,8 +354,13 @@ export function spaceTool(state, name, args, today, newId, agent = '', now = Dat
       agendadas: scheduledTasks(state, today).map(withDate),
     }, ops: []};
   }
+  if (name === 'tarefa_ler') {
+    const {task} = findTask(state, args.id);
+    return {result: {...taskOut(state, task), data: task.date || 'backlog', ...detailsOut(taskDetails(state, task))}, ops: []};
+  }
   if (name === 'tarefa_criar') {
     const text = cleanText(args.texto);
+    const details = args.detalhes === undefined || args.detalhes === null ? '' : detailsFit(memoText(args.detalhes, 'detalhes'));
     const date = resolveDate(args.quando, today);
     const section = findSection(state, args.secao);
     const time = checkTime(args.horario, 'horario'), fim = checkTime(args.fim, 'fim');
@@ -356,10 +388,11 @@ export function spaceTool(state, name, args, today, newId, agent = '', now = Dat
       const template = {...fields, ...rule};
       const ops = [{collection: 'repeats', id, patch: template}];
       if (repeatsOn(template, date)) ops.push({collection: 'tasks', id: occurrenceId(id, date), patch: {...fields, repeat: id, date, done: false}});
-      return {result: createdRepeat(state, id, template, date), ops};
+      if (details) ops.push({collection: 'details', id: repeatDetailsKey(id), patch: {body: details}});
+      return {result: {...createdRepeat(state, id, template, date), ...(details ? {tem_detalhes: true} : {})}, ops};
     }
     const patch = {...fields, repeat: '', date, done: false};
-    return {result: createdOut(state, {...patch, id}), ops: [{collection: 'tasks', id, patch}]};
+    return {result: {...createdOut(state, {...patch, id}), ...(details ? {tem_detalhes: true} : {})}, ops: [{collection: 'tasks', id, patch}, ...(details ? [{collection: 'details', id, patch: {body: details}}] : [])]};
   }
   if (name === 'tarefa_editar') {
     const {task, shown} = findTask(state, args.id);
@@ -413,7 +446,20 @@ export function spaceTool(state, name, args, today, newId, agent = '', now = Dat
       repeat = {...repeat, ...fields};
     }
     if (taskPatch) ops.push({collection: 'tasks', id, patch: shown ? {...stored, ...taskPatch} : taskPatch});
-    const out = {...createdOut(state, {...fields, id: outId, date}), ...(repeat ? {repete: ruleLabel(repeat)} : {})};
+    // The details follow the task to its new owner: the repeat it joined, or itself when it left one.
+    const beforeKey = detailsKey(task);
+    const afterKey = !taskPatch ? repeatDetailsKey(repeat.id) : taskPatch.repeat ? repeatDetailsKey(taskPatch.repeat) : taskPatch.repeat === '' ? origin(task) : beforeKey;
+    const had = detailsAt(state, afterKey)?.body || detailsAt(state, beforeKey)?.body || '';
+    const details = editedDetails(had, args);
+    if (details === undefined) ops.push(...detailsCarryOps(state, beforeKey, afterKey));
+    else if (details !== (detailsAt(state, afterKey)?.body || '')) ops.push({collection: 'details', id: afterKey, patch: {body: details}});
+    // A repeat started from a day it does not fall on leaves this task as it was: the series gets the details too.
+    if (repeat && !current && afterKey !== repeatDetailsKey(repeat.id)) {
+      const series = repeatDetailsKey(repeat.id);
+      if (details === undefined) ops.push(...detailsCarryOps(state, beforeKey, series));
+      else if (details && !detailsAt(state, series)) ops.push({collection: 'details', id: series, patch: {body: details}});
+    }
+    const out = {...createdOut(state, {...fields, id: outId, date}), ...(repeat ? {repete: ruleLabel(repeat)} : {}), ...((details ?? had) ? {tem_detalhes: true} : {})};
     return {result: out, ops};
   }
   if (name === 'tarefa_concluir') {
@@ -436,7 +482,7 @@ export function spaceTool(state, name, args, today, newId, agent = '', now = Dat
     // in the backlog): otherwise a 15:00 meeting dragged back to a day would land in the agenda.
     const patch = {date, ...(task.repeat ? {repeat: ''} : {}), ...(task.date < today && date >= today ? {done: false} : {}),
       ...(date === '' && (task.time || task.end) ? {time: '', end: ''} : {})};
-    return {result: {id, texto: task.text, data: date || 'backlog'}, ops: [{collection: 'tasks', id, patch: shown ? {...fields, ...patch} : patch}]};
+    return {result: {id, texto: task.text, data: date || 'backlog'}, ops: [{collection: 'tasks', id, patch: shown ? {...fields, ...patch} : patch}, ...(task.repeat ? detailsCarryOps(state, detailsKey(task), origin(task)) : [])]};
   }
   if (name === 'contas_mes') {
     const current = today.slice(0, 7);

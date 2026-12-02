@@ -1,6 +1,6 @@
 // What the server accepts as an operation, from the app (POST /api/operations) or from an
 // agent (MCP): the collection, the id, and each field's type and format. Server only.
-import {RESERVED_IDS, MEMO_MAX, MEMO_TITLE_MAX} from './public/model.js';
+import {RESERVED_IDS, MEMO_MAX, MEMO_TITLE_MAX, DETAILS_MAX} from './public/model.js';
 
 const billCalculation = {calcMode: 'string', unitAmount: 'number', weekdays: 'string', starts: 'string', excluded: 'string', lag: 'number'};
 const schema = {
@@ -26,9 +26,11 @@ const schema = {
   notes: {title: 'string', body: 'string', order: 'number', added: 'number', by: 'string', edited: 'number', editedBy: 'string', deleted: 'boolean'},
   // The Notas tab (per person). `added`, `edited`, `agent`, `trashed` and `trashedAgent` are stamped by the server.
   memos: {title: 'string', body: 'string', section: 'string', pinned: 'boolean', added: 'number', edited: 'number', agent: 'string', seen: 'number', trashed: 'number', trashedAgent: 'string', deleted: 'boolean'},
+  // A task's details, by owner (see detailsKey in model.js). `edited` and `agent` are stamped by the server.
+  details: {body: 'string', edited: 'number', agent: 'string'},
 };
-// Text fields hold up to 10,000 characters; a note's Markdown holds more.
-const LIMITS = {memos: {body: MEMO_MAX, title: MEMO_TITLE_MAX}};
+// Text fields hold up to 10,000 characters; a note's Markdown and a task's details hold more.
+const LIMITS = {memos: {body: MEMO_MAX, title: MEMO_TITLE_MAX}, details: {body: DETAILS_MAX}};
 // Field formats beyond the type check; time and a meeting's end are optional (empty string).
 const clockTime = v => v === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const formats = {

@@ -3,7 +3,7 @@ import {createNavigation} from './navigation.js';
 const report = message => { try { navigator.sendBeacon?.('/api/client-log', new Blob([JSON.stringify({message})], {type: 'application/json'})); } catch {} };
 addEventListener('error', e => report(`${e.message} @ ${e.filename}:${e.lineno}:${e.colno}`));
 addEventListener('unhandledrejection', e => report(`promise: ${e.reason?.stack || e.reason}`));
-import {initialState, normalize, apply, dayKey, weekday, rollover, live, sortedSections, repeatsOn, occurrenceId, lastPending, pendingOn, carryOps, scheduledTasks, overdueTasks, itemKey, itemId, listed, tabPrefs, billEvery, scheduledBills, repeatingBills, billRule, billCatalog, virtualBill, editBillOps, deleteBillOps, undoBillOps, guardBillOps, billPayable, payBillOps, billDates, billIncludedDates, billSnapshot, billSessionMonth, accruingBills, billChain, linkedCard, cardBill, parseQuickTask, meetingLanes, meetingEnd, onAgenda, toMinutes, fromMinutes, tasksForDay, billDueDate, monthBills, liveLists, liveChores, choresForToday, parseChore, nextCycleDate, CYCLES, origin, taskSteps, taskDoneOps, stepToggleOps, own, liveMemos, trashedMemos, sortMemos, memoUnseen, memoStamp, memoSnippet, memoTitle, memoTasks, toggleMemoTask, searchMemos, memoGone, MEMO_MAX, MEMO_TITLE_MAX, TRASH_DAYS} from './model.js';
+import {initialState, normalize, apply, dayKey, weekday, rollover, live, sortedSections, repeatsOn, occurrenceId, lastPending, pendingOn, carryOps, scheduledTasks, overdueTasks, itemKey, itemId, listed, tabPrefs, billEvery, scheduledBills, repeatingBills, billRule, billCatalog, virtualBill, editBillOps, deleteBillOps, undoBillOps, guardBillOps, billPayable, payBillOps, billDates, billIncludedDates, billSnapshot, billSessionMonth, accruingBills, billChain, linkedCard, cardBill, parseQuickTask, meetingLanes, meetingEnd, onAgenda, toMinutes, fromMinutes, tasksForDay, billDueDate, monthBills, liveLists, liveChores, choresForToday, parseChore, nextCycleDate, CYCLES, origin, taskSteps, taskDoneOps, stepToggleOps, taskDetails, detailsKey, detailsAt, detailsCarryOps, repeatDetailsKey, DETAILS_MAX, own, liveMemos, trashedMemos, sortMemos, memoUnseen, memoStamp, memoSnippet, memoTitle, memoTasks, toggleMemoTask, searchMemos, memoGone, MEMO_MAX, MEMO_TITLE_MAX, TRASH_DAYS} from './model.js';
 import MarkdownIt from './vendor/markdown-it.js';
 import {createMarkdown} from './markdown.js';
 
@@ -59,6 +59,7 @@ const ICONS = {
   compras: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 8.5h13l-1 11a1.5 1.5 0 0 1-1.5 1.4H8a1.5 1.5 0 0 1-1.5-1.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
   notas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5L19 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14.5 3.5V8H19M8.8 12.5h6.4M8.8 16h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pin: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 3h5l-.7 5 2.7 3h-9l2.7-3zM10 11v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  details: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   spark: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l1.7 4.3 4.3 1.7-4.3 1.7L8 13.5 6.3 9.2 2 7.5l4.3-1.7z" fill="currentColor"/></svg>',
   ajustes: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 17h1M10 17h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
 };
@@ -305,7 +306,8 @@ function statusHtml() {
 function taskRow(t, mode = 'edit', late = '') {
   const steps = taskSteps(state, t), k = doneCount(steps), n = steps.length;
   const count = n ? `<span class="n-meta">${k}/${n}</span>` : '';
-  const meta = late ? `<span class="n-meta is-late">${esc(late)}</span>` : t.time || t.repeat ? `<span class="n-meta">${t.repeat ? ICONS.rep : ''}${esc(timeLabel(t))}</span>` : '';
+  const meta = (late ? `<span class="n-meta is-late">${esc(late)}</span>` : t.time || t.repeat ? `<span class="n-meta">${t.repeat ? ICONS.rep : ''}${esc(timeLabel(t))}</span>` : '')
+    + (taskDetails(state, t) ? `<span class="n-meta n-has-details" role="img" aria-label="Tem detalhes" title="Tem detalhes">${ICONS.details}</span>` : '');
   if (mode === 'pick') {
     const on = selected.has(t.id);
     return `<div class="n-row d-pick ${on ? 'is-selected' : ''} ${cursor === t.id ? 'is-cursor' : ''}" data-row="${t.id}" data-pick="${t.id}" draggable="true"><button class="n-check n-square" data-select="${t.id}" aria-pressed="${on}" aria-label="Selecionar ${esc(t.text)}">${ICONS.check}</button><span class="n-text">${esc(t.text)}</span>${meta}${count}</div>`;
@@ -1120,6 +1122,8 @@ function emptyTrash() {
 // (`memos`) or in one of Casa's pinned notes (`notes`), which is read in a sheet that the
 // redraw does not reach.
 function toggleMemoBox(button) {
+  const draft = button.closest('[data-details-view]');
+  if (draft) return toggleDetailsBox(draft, button);
   const holder = button.closest('[data-md-body]'), where = holder?.dataset.mdBody || '', cut = where.indexOf(':');
   const collection = where.slice(0, cut), id = where.slice(cut + 1), record = collection === 'memos' ? memoOf(id) : collection === 'notes' ? own(state.notes, id) : null;
   if (!record || record.deleted || record.trashed) return;
@@ -1127,6 +1131,19 @@ function toggleMemoBox(button) {
   if (body === null) return;
   commit(collection, id, {body});
   if (holder.closest('#sheet')) holder.innerHTML = renderMarkdown(body);
+}
+
+// A box ticked in a task's details, in the task sheet: saved details take it right away, as a
+// note does; details still being written keep it until Salvar.
+function toggleDetailsBox(view, button) {
+  const area = view.closest('form')?.elements.details;
+  if (!area) return;
+  const body = toggleMemoTask(area.value, Number(button.dataset.mdTask));
+  if (body === null) return;
+  const key = view.dataset.detailsKey, saved = key ? detailsAt(state, key) : null;
+  if (saved && saved.body === area.value && area.dataset.base === area.value) { commit('details', key, {body}); area.dataset.base = body; }
+  area.value = body;
+  view.innerHTML = renderMarkdown(body);
 }
 
 function memoMenuSheet(id) {
@@ -1385,6 +1402,8 @@ function switchTab(id) {
 // ---------- Sheets ----------
 
 function openSheet(html, ready) {
+  // A guard belongs to the sheet that set it; the next one sets its own.
+  sheetGuard = null;
   $('#sheet-content').innerHTML = html;
   const dialog = $('#sheet');
   if (!dialog.open) dialog.showModal();
@@ -1465,6 +1484,41 @@ function deleteOccurrence(repeatId, date) {
     toast('Exclusão desfeita.');
   });
 }
+// A task's details in its sheet: rendered, with Editar for the Markdown; without any, one line
+// to add them. The textarea holds what will be saved, while the rendered view is shown too.
+function detailsField(d, key) {
+  const by = d?.agent ? `<p class="n-details-by">${agentTag(d.agent)} escreveu ${esc(memoWhenLong(d.edited))}</p>` : '';
+  return `<div class="n-details" data-details>
+    <div class="n-details-h" data-details-head ${d ? '' : 'hidden'}><span>Detalhes</span><button type="button" class="n-link" data-details-toggle>${d ? 'Editar' : 'Ver'}</button></div>
+    <div class="n-md n-details-md" data-details-view ${key ? `data-details-key="${esc(key)}"` : ''} ${d ? '' : 'hidden'}>${d ? renderMarkdown(d.body) : ''}</div>
+    ${d ? by : ''}
+    <textarea name="details" class="n-details-raw" rows="7" maxlength="${DETAILS_MAX}" spellcheck="true" autocapitalize="sentences" placeholder="Contexto, links, anotações. Markdown: **negrito**, - lista, - [ ] caixa, [link](https://…)" aria-label="Detalhes, em Markdown" data-base="${esc(d?.body || '')}" hidden>\n${esc(d?.body || '')}</textarea>
+    <div class="n-opts" data-details-add ${d ? 'hidden' : ''}><button type="button" class="n-opt n-details-add" data-details-toggle>${ICONS.plus}<span>Adicionar detalhes</span></button></div>
+  </div>`;
+}
+// Read or write: the rendered details, or the Markdown to edit.
+function wireDetails(form) {
+  const box = $('[data-details]', form), area = form.elements.details, view = $('[data-details-view]', box), head = $('[data-details-head]', box), add = $('[data-details-add]', box), toggle = $('[data-details-head] [data-details-toggle]', box), by = $('.n-details-by', box);
+  const writing = () => !area.hidden;
+  box.addEventListener('click', e => {
+    if (!e.target.closest('[data-details-toggle]')) return;
+    if (writing()) {
+      const text = area.value.trim();
+      if (!text) return;
+      view.innerHTML = renderMarkdown(area.value);
+      area.hidden = true; view.hidden = false; toggle.textContent = 'Editar';
+    } else {
+      add.hidden = true; view.hidden = true; head.hidden = false; area.hidden = false; toggle.textContent = 'Ver'; toggle.hidden = !area.value.trim();
+      if (by) by.hidden = true;
+      autosize(area); area.focus();
+    }
+  });
+  area.addEventListener('input', () => { autosize(area); toggle.hidden = !area.value.trim(); });
+  // Closing the sheet with details changed and not saved asks first, as a note does.
+  sheetGuard = () => area.value.replace(/\s+$/, '') === area.dataset.base || confirm('Descartar os detalhes que você escreveu?');
+  $('#sheet').addEventListener('close', () => { sheetGuard = null; }, {once: true});
+}
+
 function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, time: presetTime} = {}) {
   const task = id ? state.tasks[id] : null;
   const repeat = state.repeats[repeatId || task?.repeat] && !state.repeats[repeatId || task?.repeat].deleted ? state.repeats[repeatId || task?.repeat] : null;
@@ -1485,9 +1539,13 @@ function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, ti
   // A new task can also pull tasks from the backlog onto the chosen day.
   const pullable = !task && !editingRepeat && tabPrefs(state).backlog && backlog().length > 0;
   const stepList = task ? taskSteps(state, task) : [];
+  // The details shown: the repeat's for a repeat or one of its occurrences, otherwise the task's.
+  const detailsSource = editingRepeat ? repeatDetailsKey(repeatId) : task ? detailsKey(task) : '';
+  const details = detailsSource ? detailsAt(state, detailsSource) : null;
   const dayOptions = Array.from({length: 31}, (_, i) => `<option value="${i + 1}" ${(repeat?.monthDay || Number(today().slice(8, 10))) === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('');
   openSheet(`<form class="n-form" id="task-form">${sheetTop(title)}
     <textarea name="text" rows="1" required maxlength="10000" placeholder="Tarefa" aria-label="Tarefa" ${task || editingRepeat ? '' : 'autofocus'}>${esc(source?.text || '')}</textarea>
+    ${detailsField(details, detailsSource)}
     ${task && !editingRepeat ? `<div class="n-opts"><label class="n-opt">Concluída<input type="checkbox" class="n-switch" name="done" ${task.done ? 'checked' : ''}></label></div>` : ''}
     ${editingRepeat ? '' : `<fieldset class="n-fieldset"><legend>Passos</legend><div class="n-opts n-passos-edit" data-passos-edit>${stepList.map(st => passoField(st.id, st.text)).join('')}<label class="n-opt n-passo-new">${ICONS.plus}<input data-new-passo placeholder="Adicionar passo" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" maxlength="500" aria-label="Adicionar passo"></label></div></fieldset>`}
     <fieldset class="n-fieldset"><legend>Seção</legend><div class="n-chips">${sections().map(s => `<label class="n-chip"><input type="radio" name="section" value="${s.id}" ${s.id === section ? 'checked' : ''}><span>${esc(s.name)}</span></label>`).join('')}</div></fieldset>
@@ -1509,6 +1567,7 @@ function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, ti
   </form>`, () => {
     const form = $('#task-form'), text = form.elements.text;
     autosize(text); text.addEventListener('input', () => autosize(text));
+    wireDetails(form);
     // Return in a step adds the next one instead of saving; × takes it out.
     const newPasso = $('[data-new-passo]', form);
     if (newPasso) {
@@ -1659,14 +1718,20 @@ function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, ti
           if (!onToday && tab !== 'backlog') message = 'Tarefa salva no backlog.';
         }
       }
-      commitMany([...ops, ...(owner ? stepOps(form, owner, stepList, task) : []), ...pullOps]);
+      // The details go where the task ends up: its repeat, or the task itself (its origin).
+      const detailsTarget = rid ? repeatDetailsKey(rid) : owner;
+      const draft = form.elements.details.value.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+      const detailsOps = detailsTarget && draft !== (detailsAt(state, detailsTarget)?.body || '') ? [{collection: 'details', id: detailsTarget, patch: {body: draft, edited: Date.now()}}] : [];
+      commitMany([...ops, ...(owner ? stepOps(form, owner, stepList, task) : []), ...detailsOps, ...pullOps]);
+      sheetGuard = null;
       closeSheet();
       if (message || pullMessage) toast([message, pullMessage].filter(Boolean).join(' '));
     };
-    $('[data-delete]', form)?.addEventListener('click', () => { commit('tasks', task.id, {deleted: true}); closeSheet(); });
+    $('[data-delete]', form)?.addEventListener('click', () => { commit('tasks', task.id, {deleted: true}); sheetGuard = null; closeSheet(); });
     $('[data-stop-repeat]', form)?.addEventListener('click', () => {
       const ops = [{collection: 'repeats', id: repeat.id, patch: {deleted: true}}];
-      if (task) ops.push({collection: 'tasks', id: task.id, patch: {repeat: ''}});
+      if (task) ops.push({collection: 'tasks', id: task.id, patch: {repeat: ''}}, ...detailsCarryOps(state, detailsKey(task), origin(task)));
+      sheetGuard = null;
       commitMany(ops); closeSheet(); toast('A tarefa não vai mais se repetir.');
     });
   });
@@ -2488,7 +2553,7 @@ function moveToDay(id, date) {
   // and a task brought from a past day starts over as not done.
   const patch = {date, ...(t.repeat ? {repeat: ''} : {}), ...(t.date < today() && date >= today() ? {done: false} : {})};
   const undo = {date: t.date, ...(t.repeat ? {repeat: t.repeat} : {}), ...('done' in patch ? {done: !!t.done} : {})};
-  commitMany([{collection: 'tasks', id, patch: shown ? {...fields, ...patch} : patch}]);
+  commitMany([{collection: 'tasks', id, patch: shown ? {...fields, ...patch} : patch}, ...(t.repeat ? detailsCarryOps(state, detailsKey(t), origin(t)) : [])]);
   toast(`Movida para ${dropDayLabel(date)}.`, () => commitMany([{collection: 'tasks', id, patch: undo}]));
 }
 function startRowDrag() {

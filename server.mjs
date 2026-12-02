@@ -327,6 +327,19 @@ function stampMemos(ops, space, agent = '') {
   }
 }
 
+// A task's details: when they were last written and by which agent, as for a note. Ticking a box
+// in them is not writing them.
+function stampDetails(ops, space, agent = '') {
+  const details = spaces.get(space).details, now = Date.now();
+  const plausible = t => typeof t === 'number' && t > now - BOUGHT_SLACK && t <= now + 60000;
+  for (const {collection, id, patch} of ops) {
+    if (collection !== 'details') continue;
+    delete patch.agent;
+    const ticked = typeof patch.body === 'string' && memoTickOnly(own(details, id)?.body || '', patch.body);
+    if ('body' in patch && !ticked) { if (!plausible(patch.edited)) patch.edited = now; patch.agent = agent; } else delete patch.edited;
+  }
+}
+
 function stampBought(patch, user) {
   delete patch.boughtBy;
   const now = Date.now();
@@ -385,7 +398,7 @@ const MCP_TOOLS = [
     inputSchema: {type: 'object', properties: {texto: {type: 'string', minLength: 1, maxLength: 200}}, required: ['texto']}, annotations: {readOnlyHint: true}},
 ];
 const MCP_INSTRUCTIONS = 'Lista de compras compartilhada da casa, a mesma do app Notas. Acentos e maiúsculas não importam nos nomes.';
-const SPACE_INSTRUCTIONS = ' Com este token, também as tarefas, as contas e as notas de uma pessoa. Nota é texto livre em Markdown (aba Notas): o que não é tarefa, conta nem item de lista.';
+const SPACE_INSTRUCTIONS = ' Com este token, também as tarefas, as contas e as notas de uma pessoa. Nota é texto livre em Markdown (aba Notas): o que não é tarefa, conta nem item de lista. Uma tarefa pode ter detalhes, também em Markdown, para o contexto dela (tarefa_ler).';
 
 const personName = id => userById(id)?.name || id || '';
 const isoTime = ms => ms ? new Date(ms).toISOString() : null;
@@ -464,6 +477,7 @@ function callSpaceTool(agent, name, args) {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) throw Error('argumentos devem ser um objeto');
   const {result, ops} = spaceTool(spaces.get(agent.space), name, args, today(), randomUUID, agent.id);
   stampMemos(ops, agent.space, agentLabel(agent));
+  stampDetails(ops, agent.space, agentLabel(agent));
   commitFromAgent(ops.map(op => ({opId: `mcp-${randomUUID()}`, ...op})), agent.space, {user: agent.space, agent: agent.id});
   return result;
 }
@@ -680,6 +694,7 @@ const server = http.createServer(async (req, res) => {
         for (const op of ops) if (op.collection === 'shopping') { delete op.patch.by; if (op.patch.listed === true) op.patch.by = user.id; stampBought(op.patch, user.id); }
         stampCasa(ops, user.id);
         stampMemos(ops, user.id);
+        stampDetails(ops, user.id);
         commit(ops, space, {user: user.id});
         return json(200, {ok: true});
       }
