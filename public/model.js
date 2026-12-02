@@ -3,7 +3,7 @@
 // The shared space (Casa) holds `shopping`, `lists`, `chores` and `notes`; everything else is per person.
 // `notes` are Casa's pinned notes; `memos` are each person's Markdown notes (the Notas tab).
 export const SHARED_COLLECTIONS = ['shopping', 'lists', 'chores', 'notes'];
-export const COLLECTIONS = ['sections', 'tasks', 'repeats', 'bills', 'billRules', 'days', 'months', 'meetings', 'shopping', 'prefs', 'cards', 'cardLinks', 'lists', 'chores', 'notes', 'steps', 'memos'];
+export const COLLECTIONS = ['sections', 'tasks', 'repeats', 'bills', 'billRules', 'days', 'months', 'meetings', 'shopping', 'prefs', 'cards', 'cardLinks', 'lists', 'chores', 'notes', 'steps', 'memos', 'details'];
 
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const weekday = date => new Date(`${date}T12:00:00`).getDay();
@@ -362,6 +362,23 @@ export function stepToggleOps(state, task, stepId) {
   if (!step) return [];
   const done = !step.done, all = steps.every(s => s.id === stepId ? done : s.done);
   return [{collection: 'steps', id: stepId, patch: {done}}, ...(!!task.done !== all ? [{collection: 'tasks', id: task.id, patch: {done: all}}] : [])];
+}
+
+// Details (detalhes): optional Markdown about a task, for context (links, notes, decisions); the
+// steps stay the checklist that counts toward done. One `details` record per owner: a repeat's
+// occurrences share the repeat's (`rep-<id>`), any other task has its origin's, so a copy carried
+// to a later day keeps them, as it keeps its steps. Clearing them empties `body` (a deleted record
+// never comes back). `edited` and `agent` as in memos, stamped by the server.
+export const DETAILS_MAX = 20000;
+export const repeatDetailsKey = rid => `rep-${rid}`;
+export const detailsKey = t => t.repeat ? repeatDetailsKey(t.repeat) : origin(t);
+export const detailsAt = (state, key) => { const d = own(state.details, key); return d && !d.deleted && d.body ? d : null; };
+export const taskDetails = (state, t) => detailsAt(state, detailsKey(t));
+// A task that changes owner (an occurrence leaving its repeat, a task starting to repeat) takes
+// its details along: copied, when the new owner has none of its own.
+export function detailsCarryOps(state, fromKey, toKey) {
+  const from = detailsAt(state, fromKey);
+  return fromKey !== toKey && from && !detailsAt(state, toKey) ? [{collection: 'details', id: toKey, patch: {body: from.body}}] : [];
 }
 
 // Tasks given a later date wait for their day, soonest first; on the day they

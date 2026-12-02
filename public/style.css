@@ -757,6 +757,18 @@ body[data-layout="desktop"] .n-passo-add svg { width: 16px; height: 16px; }
 .n-passo-new svg { width: 18px; height: 18px; color: var(--yellow); flex: none; }
 .n-opt.n-passo-new input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 16px; padding: 12px 0; color: var(--text); text-align: left; text-align-last: left; max-width: none; }
 .n-passo-new input::placeholder { color: #6e6e73; }
+/* A task's details in its sheet: Markdown, rendered or being written. */
+.n-details { display: flex; flex-direction: column; gap: 8px; }
+.n-details-h { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px; font-size: 13px; color: var(--secondary); }
+.n-details-h .n-link { font-size: 15px; min-height: 0; }
+.n-details-md { background: var(--group-2); border-radius: 10px; padding: 12px 14px; font-size: 16px; max-height: 45dvh; overflow-y: auto; }
+.n-sheet .n-details-md code, .n-sheet .n-details-md pre, .n-sheet .n-details-md .n-md-table { background: var(--group); }
+.n-details-raw { width: 100%; min-height: 150px; max-height: 50dvh; background: var(--group-2); border: 0; border-radius: 10px; padding: 12px 14px; font: 15px/1.45 ui-monospace, "SF Mono", Menlo, monospace; resize: none; outline: none; }
+.n-details-raw:focus-visible { box-shadow: inset 0 0 0 1px #48484a; }
+.n-details-by { margin: -2px 4px 0; font-size: 12.5px; color: var(--secondary); }
+.n-opt.n-details-add { width: 100%; justify-content: flex-start; color: var(--yellow); text-align: left; }
+.n-details-add svg { width: 18px; height: 18px; flex: none; }
+.n-has-details svg { width: 14px; height: 14px; }
 
 /* ---------- Notas (Markdown) ---------- */
 .m-head { padding-top: 14px; }
