@@ -635,6 +635,7 @@ body[data-layout="desktop"] .n-float { left: var(--side); right: 0; bottom: 24px
 .d-mi { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 9px; border-radius: 5px; text-align: left; outline: none; cursor: default; }
 .d-mi > span:first-child { flex: 1; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .d-mi kbd { color: var(--secondary); font: 12px var(--sys); }
+.d-mi.d-id kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .d-mi:hover, .d-mi:focus-visible, .d-has:focus-within { background: var(--yellow); color: #000; }
 .d-mi:hover > kbd, .d-mi:focus-visible > kbd, .d-has:hover > .d-arrow, .d-has:focus-within > .d-arrow { color: #000; }
 .d-mi.is-danger { color: var(--late); }

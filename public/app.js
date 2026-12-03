@@ -1563,7 +1563,7 @@ function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, ti
       <label class="n-opt" data-month-day>Dia do mês<select name="monthDay">${dayOptions}</select></label>
     </div>
     ${pullable ? `<div class="n-pull" data-pull-only><button type="button" class="n-pull-link" data-bl-open>ou trazer do backlog ›</button><div class="n-list n-pick-list" data-bl-chosen hidden></div></div>${pickPane()}` : ''}
-    ${task || editingRepeat ? `<div class="n-sheet-actions">${repeat && !editingRepeat ? '<button type="button" class="n-btn n-gray" data-stop-repeat>Parar de repetir</button>' : ''}${editingRepeat ? '<button type="button" class="n-btn n-gray n-danger" data-stop-repeat>Parar de repetir</button>' : `<button type="button" class="n-btn n-gray n-danger" data-delete>${repeat ? 'Excluir só este dia' : isMeeting ? 'Excluir reunião' : 'Excluir tarefa'}</button>`}</div>` : ''}
+    ${task || editingRepeat ? `<div class="n-sheet-actions">${task && !editingRepeat ? `<button type="button" class="n-btn n-gray" data-copy-id title="${esc(task.id)}">Copiar id</button>` : ''}${repeat && !editingRepeat ? '<button type="button" class="n-btn n-gray" data-stop-repeat>Parar de repetir</button>' : ''}${editingRepeat ? '<button type="button" class="n-btn n-gray n-danger" data-stop-repeat>Parar de repetir</button>' : `<button type="button" class="n-btn n-gray n-danger" data-delete>${repeat ? 'Excluir só este dia' : isMeeting ? 'Excluir reunião' : 'Excluir tarefa'}</button>`}</div>` : ''}
   </form>`, () => {
     const form = $('#task-form'), text = form.elements.text;
     autosize(text); text.addEventListener('input', () => autosize(text));
@@ -1727,6 +1727,7 @@ function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, ti
       closeSheet();
       if (message || pullMessage) toast([message, pullMessage].filter(Boolean).join(' '));
     };
+    $('[data-copy-id]', form)?.addEventListener('click', () => copyTaskId(task.id));
     $('[data-delete]', form)?.addEventListener('click', () => { commit('tasks', task.id, {deleted: true}); sheetGuard = null; closeSheet(); });
     $('[data-stop-repeat]', form)?.addEventListener('click', () => {
       const ops = [{collection: 'repeats', id: repeat.id, patch: {deleted: true}}];
@@ -3027,6 +3028,11 @@ $('#finder').addEventListener('mousemove', e => {
 // ----- Menu de contexto -----
 
 const menuItem = (label, attrs, key = '', extra = '') => `<button class="d-mi ${extra}" role="menuitem" ${attrs}><span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+// The task's id, for pointing an agent at it (tarefa_ler, tarefa_editar in the MCP).
+const idItem = id => menuItem('Copiar id', `data-ctx="copy-id" data-id="${esc(id)}" title="${esc(id)}"`, esc(id.slice(0, 8)), 'd-id');
+async function copyTaskId(id) {
+  try { await navigator.clipboard.writeText(id); toast('Id da tarefa copiado.'); } catch { toast('Não foi possível copiar.'); }
+}
 function taskMenu(id) {
   const t = state.tasks[id];
   if (!t || t.deleted) return '';
@@ -3040,6 +3046,8 @@ function taskMenu(id) {
     t.date !== '' && tabPrefs(state).backlog ? menuItem('Mover para o Backlog', `data-ctx="backlog" data-id="${id}"`) : '',
     others.length ? `<div class="d-mi d-has" role="menuitem" aria-haspopup="menu" tabindex="-1"><span>Mover para a seção</span><span class="d-arrow" aria-hidden="true">›</span><div class="d-ctx d-sub" role="menu">${others.map(s => menuItem(`${dot(s.id)}${esc(s.name)}`, `data-ctx="section" data-id="${id}" data-section="${s.id}"`)).join('')}</div></div>` : '',
     '<hr>',
+    idItem(id),
+    '<hr>',
     menuItem('Excluir', `data-ctx="delete" data-id="${id}"`, '⌫', 'is-danger'),
   ].join('');
 }
@@ -3048,7 +3056,7 @@ function occurrenceMenu(repeatId, date) {
   const r = state.repeats[repeatId];
   if (!r || r.deleted || !date) return '';
   const a = `data-id="${esc(repeatId)}" data-date="${esc(date)}"`;
-  return [menuItem('Concluir', `data-ctx="occ-done" ${a}`), menuItem('Editar…', `data-ctx="occ-edit" ${a}`), '<hr>', menuItem('Excluir só este dia', `data-ctx="occ-delete" ${a}`, '', 'is-danger')].join('');
+  return [menuItem('Concluir', `data-ctx="occ-done" ${a}`), menuItem('Editar…', `data-ctx="occ-edit" ${a}`), '<hr>', idItem(occurrenceId(repeatId, date)), '<hr>', menuItem('Excluir só este dia', `data-ctx="occ-delete" ${a}`, '', 'is-danger')].join('');
 }
 function billMenu(id) {
   const b = state.bills[id];
@@ -3082,6 +3090,7 @@ function menuAction(d) {
   else if (d.ctx === 'backlog') { commit('tasks', id, {date: '', done: false}); toast('Tarefa movida para o Backlog.'); }
   else if (d.ctx === 'section') commit('tasks', id, {section: d.section});
   else if (d.ctx === 'delete') deleteTasks([id]);
+  else if (d.ctx === 'copy-id') copyTaskId(id);
   else if (d.ctx === 'occ-done') toggleOccurrence(id, d.date);
   else if (d.ctx === 'occ-edit') editOccurrence(id, d.date);
   else if (d.ctx === 'occ-delete') deleteOccurrence(id, d.date);
