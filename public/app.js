@@ -232,6 +232,7 @@ function toggleStep(taskId, stepId) {
   const task = state.tasks[taskId];
   if (!task) return;
   const ops = stepToggleOps(state, task, stepId);
+  settle(stepId);
   if (ops.some(op => op.collection === 'tasks')) settle(taskId);
   commitMany(ops);
 }
@@ -327,7 +328,8 @@ function taskRow(t, mode = 'edit', late = '') {
   if (mode === 'swipe') return `<div class="n-swipe" data-swipe="${t.id}"><span class="n-swipe-action" aria-hidden="true">Hoje</span>${row}</div>${list}`;
   return row + list;
 }
-const stepsList = (t, steps) => `<div class="n-passos" data-passos="${t.id}">${steps.map(s => `<div class="n-passo ${s.done ? 'is-done' : ''}"><button class="n-check" data-step="${s.id}" data-step-task="${t.id}" aria-pressed="${!!s.done}" aria-label="${s.done ? 'Desmarcar' : 'Concluir'} ${esc(s.text)}">${ICONS.check}</button><span class="n-text">${esc(s.text)}</span></div>`).join('')}<form class="n-passo n-passo-add" data-add-step="${t.id}">${ICONS.plus}<input name="entry" placeholder="Passo" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" maxlength="500" aria-label="Novo passo de ${esc(t.text)}"></form></div>`;
+// Done steps sink below the open ones, as done tasks do.
+const stepsList = (t, steps) => `<div class="n-passos" data-passos="${t.id}">${[...steps].sort((a, b) => sunk(a) - sunk(b)).map(s => `<div class="n-passo ${s.done ? 'is-done' : ''} ${s.done && settling.has(s.id) ? 'is-settling' : ''}"><button class="n-check" data-step="${s.id}" data-step-task="${t.id}" aria-pressed="${!!s.done}" aria-label="${s.done ? 'Desmarcar' : 'Concluir'} ${esc(s.text)}">${ICONS.check}</button><span class="n-text">${esc(s.text)}</span></div>`).join('')}<form class="n-passo n-passo-add" data-add-step="${t.id}">${ICONS.plus}<input name="entry" placeholder="Passo" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" maxlength="500" aria-label="Novo passo de ${esc(t.text)}"></form></div>`;
 
 function sectionGroups(tasks, mode, count) {
   // In edit mode each group takes dropped tasks; empty sections only show up mid-drag.
@@ -1432,25 +1434,25 @@ const sheetTop = (title, ok = 'Salvar') => `<div class="n-sheet-top"><button typ
 function autosize(el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }
 
 // Edits a task (from Hoje/Backlog) or, with {repeatId}, the repeat itself.
-const passoField = (id, text) => `<div class="n-opt n-passo-field" data-passo-id="${id}"><input value="${esc(text)}" maxlength="500" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" aria-label="Passo"><button type="button" class="n-passo-remove" data-remove-passo aria-label="Remover passo">×</button></div>`;
+const passoField = (id, text, done = false) => `<div class="n-opt n-passo-field ${done ? 'is-done' : ''}" data-passo-id="${id}" data-done="${done}"><button type="button" class="n-check" data-passo-check aria-pressed="${done}" aria-label="${done ? 'Desmarcar' : 'Concluir'} passo">${ICONS.check}</button><input value="${esc(text)}" maxlength="500" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" aria-label="Passo"><button type="button" class="n-passo-remove" data-remove-passo aria-label="Remover passo">×</button></div>`;
 // The sheet's steps, in their order, against the ones the task had. What was typed in
 // "Adicionar passo" counts too; a step left empty goes away.
 function stepOps(form, owner, before, task) {
   const field = $('[data-new-passo]', form);
   if (!field) return [];
   const typed = field.value.trim();
-  const rows = [...$$('[data-passo-id]', form).map(r => ({id: r.dataset.passoId, text: $('input', r).value.trim()})), ...(typed ? [{id: '', text: typed}] : [])].filter(r => r.text);
+  const rows = [...$$('[data-passo-id]', form).map(r => ({id: r.dataset.passoId, text: $('input', r).value.trim(), done: r.dataset.done === 'true'})), ...(typed ? [{id: '', text: typed, done: false}] : [])].filter(r => r.text);
   const ops = [], kept = new Set();
-  rows.forEach(({id, text}, order) => {
+  rows.forEach(({id, text, done}, order) => {
     const old = id && state.steps[id];
     if (old) {
       kept.add(id);
-      if (old.text !== text || old.order !== order || old.task !== owner) ops.push({collection: 'steps', id, patch: {text, order, task: owner}});
-    } else ops.push({collection: 'steps', id: uid(), patch: {task: owner, text, done: false, order}});
+      if (old.text !== text || old.order !== order || old.task !== owner || !!old.done !== done) ops.push({collection: 'steps', id, patch: {text, order, task: owner, done}});
+    } else ops.push({collection: 'steps', id: uid(), patch: {task: owner, text, done, order}});
   });
   for (const s of before) if (!kept.has(s.id)) ops.push({collection: 'steps', id: s.id, patch: {deleted: true}});
-  // A new step means the task is not done yet.
-  if (task?.done && owner === origin(task) && rows.some(r => !r.id)) ops.push({collection: 'tasks', id: task.id, patch: {done: false}});
+  // A new step left open means the task is not done yet.
+  if (task?.done && owner === origin(task) && rows.some(r => !r.id && !r.done)) ops.push({collection: 'tasks', id: task.id, patch: {done: false}});
   return ops;
 }
 // A repeat's day not created yet (a future day in the week): create that day's task and edit it,
@@ -1547,7 +1549,7 @@ function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, ti
     <textarea name="text" rows="1" required maxlength="10000" placeholder="Tarefa" aria-label="Tarefa" ${task || editingRepeat ? '' : 'autofocus'}>${esc(source?.text || '')}</textarea>
     ${detailsField(details, detailsSource)}
     ${task && !editingRepeat ? `<div class="n-opts"><label class="n-opt">Concluída<input type="checkbox" class="n-switch" name="done" ${task.done ? 'checked' : ''}></label></div>` : ''}
-    ${editingRepeat ? '' : `<fieldset class="n-fieldset"><legend>Passos</legend><div class="n-opts n-passos-edit" data-passos-edit>${stepList.map(st => passoField(st.id, st.text)).join('')}<label class="n-opt n-passo-new">${ICONS.plus}<input data-new-passo placeholder="Adicionar passo" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" maxlength="500" aria-label="Adicionar passo"></label></div></fieldset>`}
+    ${editingRepeat ? '' : `<fieldset class="n-fieldset"><legend>Passos</legend><div class="n-opts n-passos-edit" data-passos-edit>${[...stepList].sort((a, b) => !!a.done - !!b.done).map(st => passoField(st.id, st.text, !!st.done)).join('')}<label class="n-opt n-passo-new">${ICONS.plus}<input data-new-passo placeholder="Adicionar passo" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" maxlength="500" aria-label="Adicionar passo"></label></div></fieldset>`}
     <fieldset class="n-fieldset"><legend>Seção</legend><div class="n-chips">${sections().map(s => `<label class="n-chip"><input type="radio" name="section" value="${s.id}" ${s.id === section ? 'checked' : ''}><span>${esc(s.name)}</span></label>`).join('')}</div></fieldset>
     ${editingRepeat ? '' : `<fieldset class="n-seg"><legend class="n-sr">Quando</legend>${[...(pastDay ? [['day', cap(dayShort(pastDay).replace(/ de \S+$/, ''))]] : []), ['today', 'Hoje'], ['later', 'Outro dia'], ['backlog', 'Backlog']].filter(([v]) => v !== 'backlog' || tabPrefs(state).backlog || isBacklog).map(([v, l]) => `<label><input type="radio" name="when" value="${v}" ${v === initialWhen ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>`}
     <div class="n-opts" data-today-only>
@@ -1574,14 +1576,47 @@ function taskSheet({id, repeatId, when, meeting: asMeeting, date: presetDate, ti
       form.addEventListener('keydown', e => {
         if (e.key !== 'Enter' || !e.target.closest('[data-passos-edit] input')) return;
         e.preventDefault();
-        if (e.target === newPasso && newPasso.value.trim()) { newPasso.closest('label').insertAdjacentHTML('beforebegin', passoField('', newPasso.value.trim())); newPasso.value = ''; }
+        if (e.target === newPasso && newPasso.value.trim()) { placePasso(passoField('', newPasso.value.trim())); newPasso.value = ''; syncDone(); }
         else if (e.target !== newPasso) newPasso.focus();
       });
+      const list = $('[data-passos-edit]', form), doneSwitch = form.elements.done;
+      const passoRows = () => $$('[data-passo-id]', list);
+      // A new step goes after the last open one, so the done ones stay at the bottom.
+      const placePasso = html => (passoRows().find(r => r.dataset.done === 'true') || newPasso.closest('label')).insertAdjacentHTML('beforebegin', html);
+      const sinkDone = () => { const rows = passoRows(), end = newPasso.closest('label'); [...rows.filter(r => r.dataset.done !== 'true'), ...rows.filter(r => r.dataset.done === 'true')].forEach(r => list.insertBefore(r, end)); };
+      const markPasso = (row, done) => {
+        row.dataset.done = String(done);
+        row.classList.toggle('is-done', done);
+        const b = $('[data-passo-check]', row);
+        b.setAttribute('aria-pressed', String(done));
+        b.setAttribute('aria-label', `${done ? 'Desmarcar' : 'Concluir'} passo`);
+      };
+      // As in the list: the task is done when all its steps are.
+      const syncDone = () => {
+        const rows = passoRows();
+        if (doneSwitch && rows.length) doneSwitch.checked = rows.every(r => r.dataset.done === 'true');
+      };
+      // Turning "Concluída" on checks the steps left, as checking the task does.
+      doneSwitch?.addEventListener('change', () => { if (doneSwitch.checked) { passoRows().forEach(r => markPasso(r, true)); sinkDone(); } });
+      let settleRows;
       form.addEventListener('click', e => {
+        const check = e.target.closest('[data-passo-check]');
+        if (check) {
+          e.stopPropagation();
+          const row = check.closest('[data-passo-id]'), done = row.dataset.done !== 'true';
+          markPasso(row, done);
+          row.classList.toggle('is-settling', done);
+          syncDone();
+          // A beat for the check to show, then it sinks (or comes back up).
+          clearTimeout(settleRows);
+          settleRows = setTimeout(() => { passoRows().forEach(r => r.classList.remove('is-settling')); sinkDone(); }, 450);
+          return;
+        }
         const b = e.target.closest('[data-remove-passo]');
         if (!b) return;
         e.stopPropagation();
         b.closest('[data-passo-id]').replaceWith();
+        syncDone();
         newPasso.focus();
       });
     }

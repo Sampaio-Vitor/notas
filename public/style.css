@@ -753,6 +753,11 @@ body[data-layout="desktop"] .n-passo .n-text, body[data-layout="desktop"] .n-pas
 body[data-layout="desktop"] .n-passo-add svg { width: 16px; height: 16px; }
 /* In the task sheet */
 .n-opt.n-passo-field input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 16px; padding: 12px 0; color: var(--text); text-align: left; text-align-last: left; max-width: none; }
+.n-passo-field .n-check { flex: none; width: 22px; height: 22px; border-width: 1.3px; }
+.n-passo-field .n-check svg { width: 12px; height: 12px; }
+.n-passo-field.is-done .n-check { background: var(--yellow); border-color: var(--yellow); }
+.n-passo-field.is-done .n-check svg { opacity: 1; }
+.n-passo-field.is-done input { color: var(--secondary); text-decoration: line-through; text-decoration-color: #5a5a5e; }
 .n-passo-remove { color: var(--secondary); font-size: 22px; width: 36px; min-height: 44px; margin-right: -10px; }
 .n-passo-new { justify-content: flex-start; }
 .n-passo-new svg { width: 18px; height: 18px; color: var(--yellow); flex: none; }
