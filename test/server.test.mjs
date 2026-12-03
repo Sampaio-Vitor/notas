@@ -75,6 +75,7 @@ test('limite de login por cliente atrás do proxy',async()=>{const dir=await mkd
  assert.equal(await attempt('198.51.100.2'),401,'outro cliente não fica bloqueado');
 }finally{await stop(child);await rm(dir,{recursive:true,force:true})}});
 
+// Datas bem no futuro: a virada que o servidor faz no mês corrente não pode já ter criado o mês do teste.
 test('API rejeita atomicamente edição offline após encerramento remoto e aceita retry idempotente', async () => {
  const dir = await mkdtemp(join(tmpdir(), 'notas-bill-conflict-'));
  const proc = await launch(dir);
@@ -87,24 +88,24 @@ test('API rejeita atomicamente edição offline após encerramento remoto e acei
   const identified = (ops, prefix) => ops.map((op, i) => ({...op, opId: `${prefix}-${i}`}));
   const base = {text: 'Internet', amount: 11990, due: 25, repeat: true, every: 1, done: false};
   assert.equal((await post([
-   {opId: 'seed-oct', collection: 'bills', id: 'internet', patch: {...base, month: '2026-10'}},
-   {opId: 'seed-nov', collection: 'bills', id: 'internet-2026-11', patch: {...base, month: '2026-11'}},
+   {opId: 'seed-oct', collection: 'bills', id: 'internet', patch: {...base, month: '2099-10'}},
+   {opId: 'seed-nov', collection: 'bills', id: 'internet-2099-11', patch: {...base, month: '2099-11'}},
   ])).status, 200);
   const offlineA = await getState(), deviceB = await getState();
   const offlineBatch = identified(guardBillOps(offlineA, editBillOps(offlineA, offlineA.bills.internet, {...base, amount: 14990}, 'future')), 'offline');
   for (const op of offlineBatch) apply(offlineA, op);
-  const offlineRollover = identified(guardBillOps(offlineA, rollover(offlineA, '2026-12-01')), 'offline-rollover');
-  const stopBatch = identified(guardBillOps(deviceB, deleteBillOps(deviceB, deviceB.bills['internet-2026-11'], 'future')), 'stop');
+  const offlineRollover = identified(guardBillOps(offlineA, rollover(offlineA, '2099-12-01')), 'offline-rollover');
+  const stopBatch = identified(guardBillOps(deviceB, deleteBillOps(deviceB, deviceB.bills['internet-2099-11'], 'future')), 'stop');
   assert.equal((await post(stopBatch)).status, 200);
   assert.equal((await post(stopBatch)).status, 200, 'retry ignora precondições dos opIds já aplicados');
   assert.equal((await post(offlineBatch)).status, 409);
   assert.equal((await post(offlineRollover)).status, 409, 'virada derivada da edição offline também precisa rejeitar o conflito');
   let state = await getState();
   assert.equal(state.billRules.internet.repeat, false);
-  assert.equal(state.bills['internet-2026-11'].skipped, true);
+  assert.equal(state.bills['internet-2099-11'].skipped, true);
   assert.equal(state.bills.internet.amount, 11990, 'nenhuma parte do gesto conflitante foi aplicada');
-  assert.equal(state.bills['internet-2026-12'], undefined);
-  assert.equal(state.months['2026-12'], undefined);
+  assert.equal(state.bills['internet-2099-12'], undefined);
+  assert.equal(state.months['2099-12'], undefined);
   const freshEdit = identified(guardBillOps(state, editBillOps(state, state.bills.internet, {...base, amount: 12990, repeat: false})), 'fresh');
   assert.equal((await post(freshEdit)).status, 200);
   assert.equal((await getState()).bills.internet.amount, 12990);
