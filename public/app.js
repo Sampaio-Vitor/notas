@@ -2787,7 +2787,22 @@ function drawQuickChips() {
   const input = $('#quick-task input'), out = $('#quick-chips');
   if (!input || !out) return;
   const parsed = parseQuickTask(input.value, sections()), section = parsed.section || lastSection();
-  out.innerHTML = parsed.text ? `<span class="d-chip">${dot(section)}${esc(sectionName(section))}</span>${parsed.time ? `<span class="d-chip">${shortTime(parsed.time)}</span>` : ''}<span class="d-chip-hint">Return adiciona em Hoje</span>` : '';
+  // The section pill shows while typing, or as soon as the field has focus, so Tab can pick it first.
+  const show = parsed.text || document.activeElement === input;
+  out.innerHTML = show ? `<span class="d-chip">${dot(section)}${esc(sectionName(section))}</span>${parsed.time ? `<span class="d-chip">${shortTime(parsed.time)}</span>` : ''}<span class="d-chip-hint">${sections().length > 1 ? 'Tab troca a seção · ' : ''}Return adiciona em Hoje</span>` : '';
+}
+
+// Tab (Shift+Tab backwards) moves the quick add's section pill; a #tag typed in gives way to it.
+function cycleQuickSection(input, back) {
+  const list = sections();
+  if (list.length < 2) return false;
+  const parsed = parseQuickTask(input.value, list), current = parsed.section || lastSection();
+  const i = list.findIndex(s => s.id === current);
+  const next = list[(i < 0 ? 0 : i + (back ? list.length - 1 : 1)) % list.length];
+  localStorage.setItem('notas-section', next.id);
+  if (parsed.section) input.value = ` ${input.value} `.replace(/ #\S+/, ' ').replace(/\s+/g, ' ').trimStart();
+  drawQuickChips();
+  return true;
 }
 
 function hojeRail() {
@@ -3136,6 +3151,7 @@ document.addEventListener('submit', e => {
   commit('tasks', uid(), {text: parsed.text, section, time: parsed.time, end: parsed.time ? meetingEnd({time: parsed.time}) : '', meeting: false, repeat: '', date: today(), done: false});
   drawQuickChips();
 });
+for (const type of ['focusin', 'focusout']) document.addEventListener(type, e => { if (e.target.matches?.('#quick-task input')) setTimeout(drawQuickChips); });
 document.addEventListener('input', e => {
   if (e.target.matches('#quick-task input')) drawQuickChips();
   if (e.target.id === 'finder-q' && finder) { finder.q = e.target.value; finder.i = 0; drawFinder(); }
@@ -3209,6 +3225,7 @@ document.addEventListener('keydown', e => {
   if ($('#sheet').open) return;
   if (mod && /^[1-9]$/.test(key)) { const target = mainTabs()[Number(key) - 1]; if (target) { e.preventDefault(); switchTab(target[0]); } return; }
   if (mod && key === ',') { e.preventDefault(); switchTab('ajustes'); return; }
+  if (key === 'Tab' && !mod && !e.altKey && e.target.matches?.('#quick-task input') && cycleQuickSection(e.target, e.shiftKey)) { e.preventDefault(); return; }
   if (e.target.closest?.('input, textarea, select, [contenteditable], [data-drag]')) { if (key === 'Escape') e.target.blur?.(); return; }
   if (navigation.current !== 'root') return;
   if (!e.altKey && ((mod && key.toLowerCase() === 'n') || (!mod && key === 'n'))) { e.preventDefault(); newTask(); return; }
