@@ -275,7 +275,7 @@ test('tarefa_editar: vira reunião que repete; numa data futura, a tarefa vira a
   for (const op of r.ops) apply(s, op);
   const dia = roda(s, 'tarefas_dia', {data: '2026-11-10'}).result.secoes.flatMap(g => g.tarefas).filter(t => t.texto === 'Dentista');
   assert.equal(dia.length, 1, 'uma só, sem a cópia da repetição');
-  assert.deepEqual(dia[0].passos, [{texto: 'Levar exame', feito: false}]);
+  assert.deepEqual(dia[0].passos, [{id: 'p1', texto: 'Levar exame', feito: false}]);
   // Para de repetir: a ocorrência fica como tarefa avulsa.
   const p = roda(s, 'tarefa_editar', {id: occ, repetir: {regra: 'nao'}});
   assert.deepEqual(p.ops, [{collection: 'repeats', id: rid, patch: {deleted: true}}, {collection: 'tasks', id: occ, patch: {text: 'Dentista', section: 's2', time: '14:00', end: '15:00', meeting: true, repeat: ''}}]);

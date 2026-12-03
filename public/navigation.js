@@ -7,7 +7,7 @@ export function createNavigation({onRoot, onPage, onChange}) {
   // On a computer the edge swipe would follow mouse drags; there the page has a back link.
   const wide = matchMedia('(min-width: 960px)');
   const app = new Framework7({
-    el: '#app', name: 'Notas', theme: 'ios', darkMode: true,
+    el: '#app', name: 'Prumo', theme: 'ios', darkMode: true,
     touch: {tapHold: false},
     routes: [
       {path: '/', content: document.querySelector('.page[data-name="root"]').outerHTML, on: {pageInit() { onRoot(); }}},
