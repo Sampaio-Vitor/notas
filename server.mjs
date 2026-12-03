@@ -398,7 +398,7 @@ const MCP_TOOLS = [
     inputSchema: {type: 'object', properties: {texto: {type: 'string', minLength: 1, maxLength: 200}}, required: ['texto']}, annotations: {readOnlyHint: true}},
 ];
 const MCP_INSTRUCTIONS = 'Lista de compras compartilhada da casa, a mesma do app Notas. Acentos e maiúsculas não importam nos nomes.';
-const SPACE_INSTRUCTIONS = ' Com este token, também as tarefas, as contas e as notas de uma pessoa. Nota é texto livre em Markdown (aba Notas): o que não é tarefa, conta nem item de lista. Uma tarefa pode ter detalhes, também em Markdown, para o contexto dela (tarefa_ler).';
+const SPACE_INSTRUCTIONS = ' Com este token, também as tarefas, as contas e as notas de uma pessoa. Nota é texto livre em Markdown (aba Notas): o que não é tarefa, conta nem item de lista. Uma tarefa pode ter detalhes, também em Markdown, para o contexto dela (tarefa_ler), e passos: o checklist do que fazer, que agentes criam, marcam e tiram pelo tarefa_criar e tarefa_editar.';
 
 const personName = id => userById(id)?.name || id || '';
 const isoTime = ms => ms ? new Date(ms).toISOString() : null;
