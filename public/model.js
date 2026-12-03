@@ -137,10 +137,12 @@ const billOp = (id, patch, collection = 'bills') => ({collection, id, patch});
 // `cardLinks[chain].card` ties a series of bills to a card; '' unlinks it.
 export const linkedCard = (state, bill) => { const id = state.cardLinks?.[billChain(bill.id)]?.card; return id ? state.cards?.[id] : undefined; };
 export const cardBill = (state, bill, month = bill.month) => bill.calcMode === 'occurrence' ? undefined : linkedCard(state, bill)?.bills?.[month];
-// What a series will charge in `month`: the card's bill when there is one, otherwise its own rule.
+// What a series will charge in `month`. Linked to a card, it is that month's bill, and nothing
+// when the card has none yet: the series' own amount is just the last bill and would repeat it.
 function projectedBill(state, rule, month) {
-  const snapshot = billSnapshot({...rule, excluded: ''}, month), card = cardBill(state, rule, month);
-  return card ? {...snapshot, amount: card.amount} : snapshot;
+  const snapshot = billSnapshot({...rule, excluded: ''}, month);
+  if (rule.calcMode === 'occurrence' || !linkedCard(state, rule)) return snapshot;
+  return {...snapshot, amount: cardBill(state, rule, month)?.amount || 0};
 }
 // Unpaid bills of a linked series follow the card's amount and due day. Paying stays manual,
 // so a paid bill keeps the value it was paid with.

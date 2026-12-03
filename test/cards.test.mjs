@@ -46,7 +46,12 @@ test('sem vínculo ou por ocorrência, o cartão não mexe na conta', () => {
 test('previsão e virada do mês usam a fatura do cartão', () => {
   const s = fixture();
   assert.equal(scheduledBills(s, '2026-11', 1)[0].total, 50000);
-  assert.equal(scheduledBills(s, '2026-12', 1)[0].total, 100000, 'sem fatura no mês, vale a regra');
+  assert.equal(scheduledBills(s, '2026-12', 1)[0].total, 0, 'sem fatura no mês, não repete a última');
+  s.cards['7'].bills['2027-01'] = {amount: 30305, due: '2027-01-15', status: 'open'};
+  assert.equal(scheduledBills(s, '2027-01', 1)[0].total, 30305, 'parcelas futuras do cartão');
+  s.cardLinks.nubank.card = '';
+  assert.equal(scheduledBills(s, '2026-12', 1)[0].total, 100000, 'sem cartão, vale a regra');
+  s.cardLinks.nubank.card = '7';
   run(s, rollover(s, '2026-11-01'));
   assert.equal(s.bills['nubank-2026-11'].amount, 50000);
 });
