@@ -64,9 +64,9 @@ const ICONS = {
   ajustes: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 17h1M10 17h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
 };
 // The tab id `compras` is kept for saved preferences; the tab is Casa (Compras is one of its lists).
-const TABS = [['hoje', 'Hoje'], ['reunioes', 'Agenda'], ['backlog', 'Backlog'], ['notas', 'Notas'], ['compras', 'Casa'], ['contas', 'Contas'], ['ajustes', 'Ajustes']];
+const TABS = [['hoje', 'Tarefas'], ['reunioes', 'Agenda'], ['backlog', 'Backlog'], ['notas', 'Notas'], ['compras', 'Casa'], ['contas', 'Contas'], ['ajustes', 'Ajustes']];
 const tabIcon = id => ICONS[id === 'compras' ? 'casa' : id];
-// Hoje and Ajustes always show; the others follow this person's choices in Ajustes.
+// Tarefas (id hoje) and Ajustes always show; the others follow this person's choices in Ajustes.
 const visibleTabs = () => { const prefs = tabPrefs(state); return TABS.filter(([id]) => !(id in prefs) || prefs[id]); };
 
 // ---------- Local state, outbox and sync ----------
@@ -1270,15 +1270,15 @@ function viewAjustes() {
   const monthly = repeatingBills(state).length;
   const account = protectedServer && me ? `<div class="n-group-h"><h2>Conta</h2></div>
     <div class="n-list"><div class="n-row n-plain"><span class="n-person-dot" style="background:${me.color}"></span><span class="n-text">${esc(me.name)}</span><button class="n-link n-danger" data-logout>Sair</button></div></div>` : '';
-  const back = desktop() ? '' : `<button class="n-link n-back" data-tab="hoje">${ICONS.prev}Hoje</button>`;
+  const back = desktop() ? '' : `<button class="n-link n-back" data-tab="hoje">${ICONS.prev}Tarefas</button>`;
   return `${statusHtml()}<div class="n-top">${back}</div><h1 class="n-title">Ajustes</h1>${account}
     <div class="n-group-h"><h2>Seções</h2></div>
     <div class="n-list" id="section-list">${sections().map(s => `<div class="n-row n-plain" data-section-row="${s.id}"><button class="n-text" data-edit-section="${s.id}">${esc(s.name)}</button><button class="n-handle" data-drag="${s.id}" aria-label="Reordenar ${esc(s.name)}. Use as setas para mover.">≡</button></div>`).join('')}
       <div class="n-row n-plain"><button class="n-text n-accent" data-new-section>Nova seção</button></div></div>
-    <p class="n-note">A ordem aqui é a ordem em Hoje e no Backlog${desktop() ? ' e define a cor de cada seção' : ''}.</p>
+    <p class="n-note">A ordem aqui é a ordem em Tarefas e no Backlog${desktop() ? ' e define a cor de cada seção' : ''}.</p>
     <div class="n-group-h"><h2>Abas</h2></div>
     <div class="n-list">${[['reunioes', 'Agenda'], ['backlog', 'Backlog'], ['notas', 'Notas'], ['compras', 'Casa'], ['contas', 'Contas']].map(([id, label]) => `<label class="n-row n-plain"><span class="n-text">${label}</span><input type="checkbox" class="n-switch" data-tab-pref="${id}" ${tabPrefs(state)[id] ? 'checked' : ''}></label>`).join('')}</div>
-    <p class="n-note">Hoje sempre aparece; Ajustes abre pelo seu nome no topo de Hoje. A Agenda mostra tudo que tem horário; com ela ligada, as reuniões saem do Hoje e ficam só lá.</p>
+    <p class="n-note">Tarefas sempre aparece; Ajustes abre pelo seu nome no topo de Tarefas. A Agenda mostra tudo que tem horário; com ela ligada, as reuniões saem de Tarefas e ficam só lá.</p>
     <div class="n-group-h"><h2>Repetições</h2></div>
     <div class="n-list">
       <div class="n-row n-plain"><button class="n-text" data-push="repeats">Tarefas que se repetem</button><span class="n-meta">${repeats}</span><span class="n-chev" aria-hidden="true">›</span></div>
@@ -1309,7 +1309,7 @@ function pageHistory() {
   const title = `${WEEK[weekday(date)]}, ${Number(date.slice(8, 10))}${sameMonth ? '' : ` de ${MONTHS[Number(date.slice(5, 7)) - 1]}`}`;
   return {
     // The header and week strip stay put; only the day's tasks scroll.
-    html: `<div class="n-day-head"><div class="n-top"><button class="n-link" data-back>‹ Hoje</button><label class="n-icon" aria-label="Escolher dia">${ICONS.cal}<input type="date" class="n-hidden-input" data-pick-day value="${date}"></label></div>
+    html: `<div class="n-day-head"><div class="n-top"><button class="n-link" data-back>‹ Tarefas</button><label class="n-icon" aria-label="Escolher dia">${ICONS.cal}<input type="date" class="n-hidden-input" data-pick-day value="${date}"></label></div>
       <h1 class="n-title">${title}</h1><p class="n-sub">${!tasks.length ? 'Nenhuma tarefa neste dia' : ahead ? plural(tasks.length, 'tarefa prevista', 'tarefas previstas') : `${doneCount(tasks)} de ${tasks.length} feitas`}</p>
       <div class="n-week">${weekStrip(mondayOf(date), date)}</div></div>
       ${sectionGroups(tasks, 'edit', list => ahead ? list.length : `${doneCount(list)} de ${list.length}`)}`,
@@ -2924,7 +2924,7 @@ function deskBacklog() {
   const tasks = backlog(), waiting = scheduled().filter(t => !(meetingsApart() && t.meeting)), late = overdue().length;
   const body = tasks.length ? sectionGroups(tasks, 'pick', list => list.length)
     : waiting.length || late ? '' : '<div class="n-empty"><p>Backlog vazio.</p><div class="n-btns"><button class="n-btn n-yellow" data-new-task>Nova tarefa</button></div></div>';
-  const hint = tasks.length || late ? `<p class="d-hint">Clique para selecionar, ${KEY === '⌘' ? '⌘' : 'Ctrl'}-clique para somar e Shift-clique para um intervalo. Arraste até Hoje, na barra lateral, ou use ${KEY}Return.</p>` : '';
+  const hint = tasks.length || late ? `<p class="d-hint">Clique para selecionar, ${KEY === '⌘' ? '⌘' : 'Ctrl'}-clique para somar e Shift-clique para um intervalo. Arraste até Tarefas, na barra lateral, ou use ${KEY}Return.</p>` : '';
   return `${toolbar('Backlog', `${plural(tasks.length, 'tarefa', 'tarefas')}${late ? ` · ${late} ${late === 1 ? 'ficou' : 'ficaram'} para trás` : ''}`, deskAdd('Nova tarefa', 'data-new-task'))}<div class="d-main d-narrow">${statusHtml()}${overdueGroup('pick')}${agendadasGroup(waiting)}${body}${hint}</div>`;
 }
 function backlogActions() {
@@ -3299,7 +3299,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'finder-q' && finder) { finder.q = e.target.value; finder.i = 0; drawFinder(); }
 });
 
-// Backlog rows are dragged with the mouse onto "Hoje" in the sidebar.
+// Backlog rows are dragged with the mouse onto "Tarefas" in the sidebar.
 function endDrag() {
   if (!dragIds) return;
   dragIds = null;
