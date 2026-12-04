@@ -3078,6 +3078,7 @@ function taskMenu(id) {
     menuItem('Adicionar passo', `data-ctx="add-step" data-id="${id}"`, '⇧↩'),
     taskSteps(state, t).length ? menuItem(openSteps.has(id) ? 'Ocultar passos' : 'Mostrar passos', `data-ctx="steps" data-id="${id}"`, 'P') : '',
     t.date !== today() ? menuItem('Mover para hoje', `data-ctx="today" data-id="${id}"`, tab === 'backlog' ? `${KEY}↩` : '') : '',
+    `<div class="d-mi d-has d-has-cal" role="menuitem" aria-haspopup="dialog" tabindex="-1"><span>Mover para data</span><kbd>D</kbd><span class="d-arrow" aria-hidden="true">›</span><div class="d-ctx d-sub d-cal-sub">${datePicker(startDatePick(id))}</div></div>`,
     t.date !== '' && tabPrefs(state).backlog ? menuItem('Mover para o Backlog', `data-ctx="backlog" data-id="${id}"`) : '',
     others.length ? `<div class="d-mi d-has" role="menuitem" aria-haspopup="menu" tabindex="-1"><span>Mover para a seção</span><span class="d-arrow" aria-hidden="true">›</span><div class="d-ctx d-sub" role="menu">${others.map(s => menuItem(`${dot(s.id)}${esc(s.name)}`, `data-ctx="section" data-id="${id}" data-section="${s.id}"`)).join('')}</div></div>` : '',
     '<hr>',
@@ -3103,19 +3104,90 @@ function itemMenu(id) {
   if (!i || i.deleted) return '';
   return [menuItem(i.done ? 'Tirar do carrinho' : 'Pôr no carrinho', `data-ctx="item-done" data-id="${esc(id)}"`), menuItem('Editar…', `data-ctx="item-edit" data-id="${esc(id)}"`), '<hr>', menuItem('Remover da lista', `data-ctx="item-remove" data-id="${esc(id)}"`, '', 'is-danger')].join('');
 }
+// "Mover para data…" turns the open menu into a month calendar in the same spot.
+let datePick = null;
+const ymOf = date => date.slice(0, 7);
+const shiftMonth = (month, n) => { const d = new Date(`${month}-01T12:00:00`); d.setMonth(d.getMonth() + n); return dayKey(d).slice(0, 7); };
+function datePicker() {
+  const {id, month, focus} = datePick, t = projected(id) || state.tasks[id];
+  const start = mondayOf(`${month}-01`), now = today();
+  const days = Array.from({length: 42}, (_, i) => addDays(start, i)).filter((d, i) => i < 35 || ymOf(addDays(start, 35)) === month);
+  const nextMonday = addDays(mondayOf(now), 7);
+  const quick = [['Hoje', now], ['Amanhã', addDays(now, 1)], ['Segunda', nextMonday]]
+    .map(([label, d]) => `<button class="d-cal-q" data-ctx="pick-day" data-id="${id}" data-date="${d}" ${d === t?.date ? 'disabled' : ''}>${label}<small>${Number(d.slice(8, 10))}/${d.slice(5, 7)}</small></button>`).join('');
+  const cell = d => {
+    const n = dayTasks(d).filter(x => !x.done && x.id !== id).length, out = ymOf(d) !== month, past = d < now, current = d === t?.date;
+    const cls = [out && 'is-out', d === now && 'is-today', current && 'is-current', d === focus && 'is-focus'].filter(Boolean).join(' ');
+    return `<button class="d-cal-d ${cls}" data-ctx="pick-day" data-id="${id}" data-date="${d}" tabindex="${d === focus ? 0 : -1}" aria-label="${esc(longDate(d))}${n ? `, ${plural(n, 'tarefa', 'tarefas')}` : ''}${current ? ', dia atual da tarefa' : ''}" ${past || current ? 'disabled' : ''}>${Number(d.slice(8, 10))}${n ? '<i></i>' : ''}</button>`;
+  };
+  return `<div class="d-cal" role="dialog" aria-label="Mover para data">
+    <div class="d-cal-h"><button class="d-cal-nav" data-ctx="pick-month" data-id="${id}" data-step="-1" aria-label="Mês anterior" ${month <= ymOf(now) ? 'disabled' : ''}>‹</button><b>${MONTHS[Number(month.slice(5, 7)) - 1].replace(/^./, c => c.toUpperCase())}${month.slice(0, 4) === now.slice(0, 4) ? '' : ` de ${month.slice(0, 4)}`}</b><button class="d-cal-nav" data-ctx="pick-month" data-id="${id}" data-step="1" aria-label="Próximo mês">›</button></div>
+    <div class="d-cal-quick">${quick}</div>
+    <div class="d-cal-g" role="grid">${['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map(w => `<small aria-hidden="true">${w}</small>`).join('')}${days.map(cell).join('')}</div>
+    <p class="d-cal-foot">${t?.date ? `Marcada para ${esc(dropDayLabel(t.date))}` : 'Está no Backlog'}${t?.repeat ? ' · sai da repetição' : ''}</p>
+  </div>`;
+}
+// The calendar starts on the task's day when it is ahead, otherwise on tomorrow.
+function startDatePick(id) {
+  const t = projected(id) || state.tasks[id], focus = t?.date > today() ? t.date : addDays(today(), 1);
+  return datePick = {id, month: ymOf(focus), focus};
+}
+// Redraws only the calendar submenu; the menu beside it stays as it was.
+function drawDatePicker(keepFocus) {
+  const sub = $('#ctx .d-cal-sub');
+  if (!sub || !datePick) return;
+  // Hold focus on the menu item while the days are replaced, so the submenu stays open.
+  sub.parentElement.focus({preventScroll: true});
+  sub.innerHTML = datePicker();
+  placeCalendar();
+  const target = keepFocus ? $(keepFocus, sub) : $(`.d-cal-d[data-date="${datePick.focus}"]:not(:disabled)`, sub) || $('.d-cal-d:not(:disabled)', sub);
+  target?.focus({preventScroll: true});
+}
+function focusCalendar() { drawDatePicker(); }
+// The calendar is taller than the menu: lift it so its bottom stays on screen.
+function placeCalendar() {
+  const host = $('#ctx .d-has-cal'), sub = host && $('.d-cal-sub', host);
+  if (!sub) return;
+  sub.style.top = '';
+  sub.style.visibility = 'hidden'; sub.style.display = 'block';
+  const h = sub.offsetHeight, top = host.getBoundingClientRect().top;
+  sub.style.display = ''; sub.style.visibility = '';
+  sub.style.top = `${Math.min(-6, innerHeight - 8 - h - top)}px`;
+}
+// Arrows walk the days (and the months past the edges), PageUp/PageDown change month.
+function datePickerKey(key, shift) {
+  const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[key];
+  let focus = datePick.focus;
+  if (step) focus = addDays(focus, step);
+  else if (key === 'PageUp' || key === 'PageDown') focus = `${shiftMonth(ymOf(focus), key === 'PageUp' ? -1 : 1)}-${focus.slice(8, 10)}`.replace(/-(29|30|31)$/, '-28');
+  else if (key === 'Home' || key === 't') focus = today();
+  else return false;
+  if (focus < today()) focus = today();
+  datePick.focus = focus;
+  if (ymOf(focus) !== datePick.month) datePick.month = ymOf(focus);
+  drawDatePicker();
+  return true;
+}
 function openMenu(x, y, html) {
   const el = $('#ctx');
   el.innerHTML = html; el.hidden = false;
   el.style.left = `${Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8))}px`;
   el.style.top = `${Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8))}px`;
   // Submenus open to the left when there is no room on the right.
-  el.classList.toggle('is-flip', x + el.offsetWidth * 2 > innerWidth);
+  el.classList.toggle('is-flip', x + el.offsetWidth + Math.max(el.offsetWidth, $('.d-cal-sub', el) ? 270 : 0) > innerWidth);
+  placeCalendar();
   // Focus the menu itself: arrows then walk the items, and Space no longer reaches the row behind it.
   el.focus({preventScroll: true});
 }
-function closeMenu() { const el = $('#ctx'); if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } }
+function closeMenu() { const el = $('#ctx'); datePick = null; if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } }
 function menuAction(d) {
+  if (d.ctx === 'pick-month') {
+    const month = shiftMonth(datePick.month, Number(d.step)), first = `${month}-01`;
+    datePick = {...datePick, month, focus: first < today() ? today() : first};
+    return drawDatePicker(`[data-step="${d.step}"]:not(:disabled)`);
+  }
   closeMenu();
+  if (d.ctx === 'pick-day') return moveToDay(d.id, d.date);
   const id = d.id;
   if (d.ctx === 'done') toggleTask(id);
   else if (d.ctx === 'edit') taskSheet({id});
@@ -3255,7 +3327,16 @@ document.addEventListener('keydown', e => {
     } else if (key === 'Enter') { e.preventDefault(); runFinder(finder.i); }
     return;
   }
+  if (!$('#ctx').hidden && e.target.closest?.('#ctx .d-cal')) {
+    // Esc goes back to the menu item, like leaving a submenu.
+    if (key === 'Escape') { e.preventDefault(); $('#ctx .d-has-cal').focus(); }
+    else if (key === 'Enter' || key === ' ') { e.preventDefault(); const day = e.target.closest?.('#ctx button'); if (day && !day.disabled) day.click(); }
+    else if (!mod && datePickerKey(key)) e.preventDefault();
+    return;
+  }
   if (!$('#ctx').hidden) {
+    const cal = $('#ctx .d-has-cal');
+    if (cal && !mod && (key.toLowerCase() === 'd' || ((key === 'ArrowRight' || key === 'Enter' || key === ' ') && document.activeElement === cal))) { e.preventDefault(); cal.focus(); focusCalendar(); return; }
     const items = $$('#ctx > .d-mi'), i = items.indexOf(document.activeElement);
     if (key === 'Escape') { e.preventDefault(); closeMenu(); }
     else if ((key === ' ' || key === 'Enter') && !e.target.closest?.('#ctx .d-mi')) e.preventDefault();

@@ -646,6 +646,34 @@ body[data-layout="desktop"] .n-float { left: var(--side); right: 0; bottom: 24px
 .d-ctx.is-flip .d-sub { left: auto; right: 100%; margin: 0 4px 0 0; }
 .d-has:hover > .d-sub, .d-has:focus-within > .d-sub { display: block; }
 
+/* Mover para data: o menu vira um calendário do mês */
+.d-cal-sub { min-width: 0; padding: 10px; }
+.d-has-cal > kbd { margin-right: 2px; }
+.d-cal { width: 238px; }
+.d-cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.d-cal-h b { font-weight: 600; }
+.d-cal-nav { width: 26px; height: 24px; border-radius: 6px; font-size: 17px; line-height: 1; color: var(--yellow); }
+.d-cal-nav:hover:not(:disabled) { background: rgba(255, 255, 255, .08); }
+.d-cal-nav:disabled { color: #48484a; }
+.d-cal-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 10px; }
+.d-cal-q { display: flex; flex-direction: column; align-items: center; padding: 5px 0; border-radius: 7px; background: rgba(255, 255, 255, .07); font-size: 12.5px; font-weight: 500; }
+.d-cal-q small { color: var(--secondary); font-size: 11px; font-weight: 400; }
+.d-cal-q:hover:not(:disabled), .d-cal-q:focus-visible { background: var(--yellow); color: #000; outline: none; }
+.d-cal-q:hover:not(:disabled) small, .d-cal-q:focus-visible small { color: rgba(0, 0, 0, .6); }
+.d-cal-q:disabled { opacity: .35; }
+.d-cal-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.d-cal-g > small { color: var(--secondary); font-size: 10.5px; padding-bottom: 3px; }
+.d-cal-d { position: relative; height: 30px; border-radius: 50%; font-size: 13px; font-variant-numeric: tabular-nums; outline: none; }
+.d-cal-d i { position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--secondary); }
+.d-cal-d.is-out { color: #636366; }
+.d-cal-d.is-today { color: var(--yellow); font-weight: 600; }
+.d-cal-d.is-current { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .35); opacity: 1; }
+.d-cal-d:disabled:not(.is-current) { color: #48484a; }
+.d-cal-d:disabled i { display: none; }
+.d-cal-d:hover:not(:disabled), .d-cal-d:focus-visible, .d-cal-d.is-focus:focus { background: var(--yellow); color: #000; }
+.d-cal-d:hover:not(:disabled) i, .d-cal-d:focus i { background: #000; }
+.d-cal-foot { margin: 8px 2px 0; color: var(--secondary); font-size: 11.5px; }
+
 body[data-layout="desktop"] .n-toast { bottom: 28px; left: calc(50% + var(--side) / 2); }
 body[data-layout="desktop"]:has(.d-actbar) .n-toast { bottom: 86px; }
 body[data-layout="desktop"] .n-group-h .n-link { font-size: 13px; min-height: 0; }
