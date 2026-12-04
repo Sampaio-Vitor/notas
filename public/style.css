@@ -649,6 +649,14 @@ body[data-layout="desktop"] .n-float { left: var(--side); right: 0; bottom: 24px
 /* Mover para data: o menu vira um calendário do mês */
 .d-cal-sub { min-width: 0; padding: 10px; }
 .d-has-cal > kbd { margin-right: 2px; }
+.d-has-cal.is-open > .d-sub { display: block; }
+.d-has-cal.is-open { background: var(--yellow); color: #000; }
+.d-has-cal.is-open > kbd, .d-has-cal.is-open > .d-arrow { color: #000; }
+/* While the calendar is open, the section submenu waits for it to close. */
+#ctx:has(.d-has-cal.is-open) .d-has:not(.d-has-cal) > .d-sub { display: none; }
+/* Bridge the gap between the item and the calendar, so the pointer never falls in between. */
+.d-has-cal > .d-sub::before { content: ''; position: absolute; top: 0; bottom: 0; left: -10px; width: 10px; }
+.d-ctx.is-flip .d-has-cal > .d-sub::before { left: auto; right: -10px; }
 .d-cal { width: 238px; }
 .d-cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .d-cal-h b { font-weight: 600; }

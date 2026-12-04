@@ -3179,7 +3179,7 @@ function openMenu(x, y, html) {
   // Focus the menu itself: arrows then walk the items, and Space no longer reaches the row behind it.
   el.focus({preventScroll: true});
 }
-function closeMenu() { const el = $('#ctx'); datePick = null; if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } }
+function closeMenu() { const el = $('#ctx'); datePick = null; clearTimeout(calTimer); calTimer = 0; calLast = null; if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } }
 function menuAction(d) {
   if (d.ctx === 'pick-month') {
     const month = shiftMonth(datePick.month, Number(d.step)), first = `${month}-01`;
@@ -3218,6 +3218,32 @@ document.addEventListener('contextmenu', e => {
   openMenu(e.clientX, e.clientY, html);
 });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#ctx')) closeMenu(); }, true);
+// The calendar is tall, so the way to a date crosses the items below it. Once open it stays
+// open while the pointer heads toward it (inside the triangle from the last point to the
+// calendar's near edge), and closes only after a short while moving elsewhere, as on the Mac.
+let calTimer = 0, calLast = null;
+const side = (a, b, c) => (a.x - c.x) * (b.y - c.y) - (b.x - c.x) * (a.y - c.y);
+function inTriangle(p, a, b, c) {
+  const d1 = side(p, a, b), d2 = side(p, b, c), d3 = side(p, c, a);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+}
+function closeCalendar() {
+  calTimer = 0;
+  const host = $('#ctx .d-has-cal');
+  if (!host || $('#ctx .d-has-cal:hover')) return;
+  host.classList.remove('is-open');
+  if (host.contains(document.activeElement)) $('#ctx').focus({preventScroll: true});
+}
+$('#ctx').addEventListener('pointermove', e => {
+  const host = $('#ctx .d-has-cal'), p = {x: e.clientX, y: e.clientY}, last = calLast;
+  calLast = p;
+  if (!host) return;
+  if (e.target.closest('.d-has-cal')) { clearTimeout(calTimer); calTimer = 0; host.classList.add('is-open'); return; }
+  if (!host.classList.contains('is-open') || !e.target.closest('#ctx > .d-mi')) return;
+  const r = $('.d-cal-sub', host).getBoundingClientRect(), x = $('#ctx').classList.contains('is-flip') ? r.right : r.left;
+  if (last && inTriangle(p, last, {x, y: r.top - 20}, {x, y: r.bottom + 20})) { clearTimeout(calTimer); calTimer = 0; return; }
+  if (!calTimer) calTimer = setTimeout(closeCalendar, 300);
+});
 addEventListener('blur', closeMenu);
 addEventListener('resize', closeMenu);
 document.addEventListener('scroll', closeMenu, true);
