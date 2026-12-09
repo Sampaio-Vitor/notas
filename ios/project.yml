@@ -1,0 +1,93 @@
+# Projeto gerado pelo XcodeGen: `xcodegen` nesta pasta cria o Prumo.xcodeproj
+# (fora do git). O Xcode Cloud roda o mesmo pelo ci_scripts/ci_post_clone.sh.
+# As regras (public/model.js) são as mesmas do servidor e do PWA: o app as roda
+# no JavaScriptCore, então entram como recurso, sem cópia.
+name: Prumo
+options:
+  bundleIdPrefix: com.vitorsampaio
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: pt-BR
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: YLQB98Q54P  # Apple Developer Program, pessoa física
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Prumo:
+    type: application
+    platform: iOS
+    sources:
+      - path: Prumo
+      - path: ../public/model.js
+        buildPhase: resources
+      - path: ../public/vendor/markdown-it.js
+        buildPhase: resources
+      # Só para conferir, em depuração e nos testes, que cada operação passa no servidor.
+      - path: ../validacao.mjs
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vitorsampaio.prumo
+        PRODUCT_NAME: Prumo
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Prumo
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+    entitlements:
+      path: Prumo/Prumo.entitlements
+      properties:
+        # Avisos da Casa pelo APNs; a exportação para o TestFlight troca por production.
+        aps-environment: development
+    info:
+      path: Prumo/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.vitorsampaio.prumo
+            CFBundleURLSchemes: [prumo]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  PrumoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [PrumoTests]
+    dependencies:
+      - target: Prumo
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.vitorsampaio.prumo.tests
+  # Toques de verdade, com o servidor local de teste (porta 4330). Fora do esquema principal.
+  PrumoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PrumoUITests]
+    dependencies:
+      - target: Prumo
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.vitorsampaio.prumo.uitests
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+schemes:
+  Prumo:
+    build:
+      targets:
+        Prumo: all
+    test:
+      targets: [PrumoTests]
+  PrumoUI:
+    build:
+      targets:
+        Prumo: all
+        PrumoUITests: [test]
+    test:
+      targets: [PrumoUITests]
