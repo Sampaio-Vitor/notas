@@ -67,6 +67,9 @@ struct CalendarioView: View {
 /// tudo feito, nenhum sem tarefas). ‹ › trocam de semana. Cada dia recebe tarefas arrastadas.
 struct FaixaSemana: View {
     var selecionado: String
+    /// O dia marcado em amarelo, se não for o `selecionado` (em Hoje, durante um arraste, a faixa
+    /// pode mostrar outra semana e o marcado continua sendo o dia aberto).
+    var marcado: String? = nil
     var escolher: (String) -> Void
     @Environment(Loja.self) private var loja
 
@@ -75,22 +78,46 @@ struct FaixaSemana: View {
         let dias = (0..<7).map { Datas.somar(segunda, dias: $0) }
         let marcas: [Int] = loja.ler("\(js(dias)).map(d => { const l = tasksForDay(state, d); return !l.length ? 0 : l.every(t => t.done) ? 2 : 1; })", [])
         HStack(spacing: 2) {
-            Button { escolher(Datas.somar(selecionado, dias: -7)) } label: {
-                Image(systemName: "chevron.left").frame(width: 28, height: 52)
-            }
-            .accessibilityLabel("Semana anterior")
+            SetaSemana(icone: "chevron.left", rotulo: "Semana anterior") { escolher(Datas.somar(selecionado, dias: -7)) }
             ForEach(Array(dias.enumerated()), id: \.element) { i, d in
-                DiaDaFaixa(dia: d, selecionado: d == selecionado, hoje: d == loja.hoje, marca: i < marcas.count ? marcas[i] : 0) { escolher(d) }
+                DiaDaFaixa(dia: d, selecionado: d == (marcado ?? selecionado), hoje: d == loja.hoje, marca: i < marcas.count ? marcas[i] : 0) { escolher(d) }
             }
-            Button { escolher(Datas.somar(selecionado, dias: 7)) } label: {
-                Image(systemName: "chevron.right").frame(width: 28, height: 52)
-            }
-            .accessibilityLabel("Próxima semana")
+            SetaSemana(icone: "chevron.right", rotulo: "Próxima semana") { escolher(Datas.somar(selecionado, dias: 7)) }
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.amarelo)
         .padding(.vertical, 6)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
+    }
+}
+
+/// ‹ ou ›: toque troca de semana; uma tarefa arrastada parada em cima também, a cada
+/// instante, como no PWA.
+private struct SetaSemana: View {
+    var icone: String
+    var rotulo: String
+    var acao: () -> Void
+    @State private var espera: Task<Void, Never>?
+    @State private var alvo = false
+
+    var body: some View {
+        Button(action: acao) {
+            Image(systemName: icone).frame(width: 28, height: 52)
+                .background(alvo ? Color.amarelo.opacity(0.3) : .clear, in: .rect(cornerRadius: 8))
+        }
+        .accessibilityLabel(rotulo)
+        .dropDestination(for: String.self) { _, _ in false } isTargeted: { dentro in
+            alvo = dentro
+            espera?.cancel()
+            guard dentro else { return }
+            espera = Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                while !Task.isCancelled {
+                    acao()
+                    try? await Task.sleep(for: .milliseconds(900))
+                }
+            }
+        }
     }
 }
 
