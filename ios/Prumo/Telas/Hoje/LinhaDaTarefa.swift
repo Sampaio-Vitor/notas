@@ -91,7 +91,7 @@ struct LinhaDaTarefa: View {
                 Button(role: .destructive) { acoes.excluir([t.id]) } label: { Label("Excluir", systemImage: "trash") }
             }
         }
-        .draggable(t.id) {
+        .onDrag { EstadoListas.shared.arrastar(t.id) } preview: {
             Text(t.text).padding(.horizontal, 14).padding(.vertical, 10)
                 .background(Color.grupo2, in: .capsule)
         }
@@ -372,6 +372,7 @@ struct CabecalhoSoltar: View {
             .dropDestination(for: String.self) { ids, _ in
                 guard let id = ids.first else { return false }
                 AcoesListas(loja: loja).moverParaSecao(id, secao)
+                EstadoListas.shared.soltou()
                 return true
             } isTargeted: { alvo = $0 }
     }

@@ -186,6 +186,7 @@ struct AcoesListas {
     func moverParaDia(_ id: String, _ data: String) {
         guard let r = comDesfazer("hjDia(\(js(id)), \(js(data)), \(js(loja.hoje)))"), !r.ops.isEmpty else { return }
         loja.commit(r.ops.map(\.op))
+        EstadoListas.shared.soltou()
         let undo = r.undo.map(\.op)
         loja.avisar("Movida para \(rotuloDestino(data)).") { [loja] in loja.commit(undo) }
     }
@@ -277,6 +278,24 @@ final class EstadoListas {
             withAnimation(.spring(duration: 0.42)) { self?.assentando.removeAll() }
         }
     }
+    /// A tarefa sendo arrastada agora: com ela, Hoje mostra a faixa da semana para soltar noutro dia.
+    private(set) var arrastando: String?
+
+    /// Começa um arraste. O SwiftUI não avisa quando ele termina; o fornecedor do item é solto
+    /// quando o arraste acaba (soltou ou desistiu), e é aí que a faixa some.
+    func arrastar(_ id: String) -> NSItemProvider {
+        withAnimation(.snappy) { arrastando = id }
+        let p = ProvedorArrasto(object: id as NSString)
+        p.fim = { [weak self] in
+            Task { @MainActor in
+                guard self?.arrastando == id else { return }
+                withAnimation(.snappy) { self?.arrastando = nil }
+            }
+        }
+        return p
+    }
+    func soltou() { withAnimation(.snappy) { arrastando = nil } }
+
     /// Feitas descem para o fim do grupo; a que acabou de mudar fica onde estava um instante.
     func afundada(_ id: String, feito: Bool) -> Bool { assentando.contains(id) ? !feito : feito }
     func ordenar(_ linhas: [LinhaDia]) -> [LinhaDia] {
@@ -291,6 +310,12 @@ final class EstadoListas {
             return x != y ? !x : a.offset < b.offset
         }.map(\.element)
     }
+}
+
+/// Item de um arraste que avisa quando o arraste acaba (ver `EstadoListas.arrastar`).
+nonisolated final class ProvedorArrasto: NSItemProvider, @unchecked Sendable {
+    nonisolated(unsafe) var fim: (() -> Void)?
+    deinit { fim?() }
 }
 
 // MARK: - Folhas
