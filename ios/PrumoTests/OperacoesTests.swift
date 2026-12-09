@@ -120,6 +120,23 @@ struct OperacoesTests {
         #expect(caber("ab😀cd", 4) == "ab😀")
     }
 
+    /// Lembretes de reunião: 10 e 5 minutos antes de cada reunião dos próximos dias, também das
+    /// que se repetem; tarefa comum com horário não avisa.
+    @Test func lembretesDeReuniao() throws {
+        let amanha = Datas.somar(loja.hoje, dias: 1)
+        loja.commit("tasks", "r1", ["text": .s("Daily"), "section": .s("s0"), "date": .s(amanha), "time": .s("10:00"), "end": .s("10:15"), "meeting": .b(true), "done": .b(false)])
+        loja.commit("tasks", "t1", ["text": .s("Dentista"), "section": .s("s0"), "date": .s(amanha), "time": .s("11:00"), "done": .b(false)])
+        loja.commit("repeats", "rp", ["text": .s("1:1"), "section": .s("s0"), "time": .s("15:00"), "end": .s("15:30"), "days": .s("0123456"), "weeks": .i(1), "start": .s(loja.hoje), "meeting": .b(true)])
+        let pedidos = Lembretes.pedidos(loja)
+        let daily = pedidos.filter { $0.content.title == "Daily" }
+        #expect(daily.count == 2)
+        #expect(daily.map(\.content.body).sorted() == ["Começa em 10 min · 10:00–10:15", "Começa em 5 min · 10:00–10:15"])
+        #expect(!pedidos.contains { $0.content.title == "Dentista" })
+        #expect(pedidos.filter { $0.content.title == "1:1" }.count >= 20) // todo dia por duas semanas
+        #expect(pedidos.count <= Lembretes.limite)
+        #expect(recusadas == "[]")
+    }
+
     @Test func valorAbsurdoNaoEstoura() {
         #expect(ContasJS.dinheiroDeTexto("34191790010104351004791020150008291070026000") == nil)
         #expect(ContasJS.dinheiroDeTexto("1.234,50") == 123450)

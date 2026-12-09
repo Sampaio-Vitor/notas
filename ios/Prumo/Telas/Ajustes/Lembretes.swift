@@ -17,6 +17,22 @@ enum Lembretes {
 
     static var ligados: Bool { UserDefaults.standard.bool(forKey: chave) }
 
+    /// Ao entrar pela primeira vez neste aparelho, o app pede para notificar e, se a pessoa
+    /// permitir, já liga os lembretes de reunião e os avisos da Casa (os dois continuam nos
+    /// Ajustes). Sem isso, nenhum dos dois chegava até alguém achar os interruptores.
+    static func primeiraVez(_ loja: Loja) async {
+        let d = UserDefaults.standard, perguntado = "notificacoes-perguntadas"
+        guard !d.bool(forKey: perguntado) else { return }
+        d.set(true, forKey: perguntado)
+        // Quem já mexeu nos interruptores decidiu: não muda nada.
+        guard d.object(forKey: chave) == nil, d.object(forKey: AvisosCasa.chave) == nil else { return }
+        guard await pedirPermissao() else { return }
+        d.set(true, forKey: chave)
+        d.set(true, forKey: AvisosCasa.chave)
+        AvisosCasa.pedirToken()
+        await agendar(loja)
+    }
+
     private struct Reuniao: Decodable { var date: String, id: String, time: String, end: String, text: String }
     private struct Pauta: Decodable { var aba: String, list: [Reuniao] }
 
@@ -60,7 +76,7 @@ enum Lembretes {
     }
 
     /// Os avisos dos próximos dias, os mais próximos primeiro.
-    private static func pedidos(_ loja: Loja) -> [UNNotificationRequest] {
+    static func pedidos(_ loja: Loja) -> [UNNotificationRequest] {
         let datas = (0..<dias).map { Datas.somar(loja.hoje, dias: $0) }
         let expr = """
         (() => { const list = []; for (const date of \(js(datas))) for (const t of tasksForDay(state, date)) \
