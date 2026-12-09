@@ -113,6 +113,13 @@ struct OperacoesTests {
         #expect(recusadas == "[]")
     }
 
+    @Test func detalhesCabemSemPartirEmoji() {
+        let longo = String(repeating: "a", count: DETAILS_MAX - 1) + "😀"
+        #expect(caber(longo, DETAILS_MAX) == String(repeating: "a", count: DETAILS_MAX - 1))
+        #expect(caber("oi", DETAILS_MAX) == "oi")
+        #expect(caber("ab😀cd", 4) == "ab😀")
+    }
+
     @Test func valorAbsurdoNaoEstoura() {
         #expect(ContasJS.dinheiroDeTexto("34191790010104351004791020150008291070026000") == nil)
         #expect(ContasJS.dinheiroDeTexto("1.234,50") == 123450)

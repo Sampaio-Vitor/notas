@@ -4,6 +4,21 @@ import SwiftUI
 // operações que o app.js manda.
 
 let MEMO_MAX = 50000, MEMO_TITLE_MAX = 200, TRASH_DAYS = 30
+/// Os detalhes de uma tarefa (model.js: DETAILS_MAX), em unidades UTF-16 como o servidor conta.
+let DETAILS_MAX = 20000
+
+/// Corta um texto em `max` unidades UTF-16 sem partir um caractere (um emoji conta 2 ou mais).
+func caber(_ texto: String, _ max: Int) -> String {
+    guard texto.utf16.count > max else { return texto }
+    var usado = 0, fim = texto.startIndex
+    for i in texto.indices {
+        let n = texto[i].utf16.count
+        if usado + n > max { break }
+        usado += n
+        fim = texto.index(after: i)
+    }
+    return String(texto[..<fim])
+}
 
 /// Uma nota como a lista mostra: o registro (sem o texto) e o que o model.js calcula dela.
 struct LinhaNota: Decodable, Identifiable, Hashable {
