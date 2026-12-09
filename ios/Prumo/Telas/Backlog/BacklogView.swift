@@ -2,7 +2,8 @@ import SwiftUI
 
 /// O Backlog (app.js: viewBacklog): "Ficaram para trás" no topo, as agendadas e as tarefas sem
 /// dia por seção. Deslizar uma para a esquerda a leva para hoje; Selecionar (ou segurar uma
-/// tarefa, que já entra selecionada) escolhe várias para "Mover N para hoje".
+/// tarefa, que já entra selecionada) escolhe várias para "Mover N para hoje". Abre por cima do
+/// Hoje, pelo botão do topo.
 struct BacklogView: View {
     @Environment(Loja.self) private var loja
     @State private var folha: FolhaListas?
@@ -13,70 +14,68 @@ struct BacklogView: View {
         let hoje = loja.hoje
         let tarefas = loja.listasLinhas("live(state, 'tasks').filter(t => t.date === '')")
         let atrasadas = loja.listasLinhas("overdueTasks(state, \(js(hoje)))")
-        let agendadas: [Tarefa] = selecionando ? [] : loja.ler("scheduledTasks(state, \(js(hoje))).filter(t => !(tabPrefs(state).reunioes && t.meeting))", [])
+        let agendadas: [Tarefa] = selecionando ? [] : loja.ler("scheduledTasks(state, \(js(hoje)))", [])
         let algo = !tarefas.isEmpty || !atrasadas.isEmpty
-        NavigationStack {
-            List(selection: $selecao) {
-                FaixaStatus()
-                if !atrasadas.isEmpty {
-                    Section {
-                        ForEach(atrasadas) { l in
-                            if selecionando { LinhaSelecao(linha: l, atraso: diaCurto(l.t.date)) }
-                            else { LinhasDaTarefa(linha: l, atraso: diaCurto(l.t.date), backlog: true) }
-                        }
-                    } header: {
-                        Cabecalho(titulo: "Ficaram para trás", contagem: "\(atrasadas.count)", cor: .atrasado)
+        List(selection: $selecao) {
+            FaixaStatus()
+            if !atrasadas.isEmpty {
+                Section {
+                    ForEach(atrasadas) { l in
+                        if selecionando { LinhaSelecao(linha: l, atraso: diaCurto(l.t.date)) }
+                        else { LinhasDaTarefa(linha: l, atraso: diaCurto(l.t.date), backlog: true) }
                     }
-                }
-                if !agendadas.isEmpty {
-                    Section {
-                        ForEach(agendadas) { t in LinhaAgendada(t: t) }
-                    } header: {
-                        Cabecalho(titulo: "Agendadas", contagem: "\(agendadas.count)")
-                    }
-                }
-                if selecionando {
-                    gruposSelecao(tarefas)
-                } else {
-                    GruposPorSecao(linhas: tarefas, contagem: { "\($0.count)" }, backlog: true)
-                }
-                if tarefas.isEmpty && agendadas.isEmpty && atrasadas.isEmpty {
-                    VStack(spacing: 16) {
-                        Text("Backlog vazio.").foregroundStyle(Color.secundario)
-                        Button("Nova tarefa") { folha = .nova(quando: "backlog") }
-                            .buttonStyle(.glassProminent).tint(.amarelo).foregroundStyle(.black)
-                            .font(.body.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    .listRowBackground(Color.clear)
+                } header: {
+                    Cabecalho(titulo: "Ficaram para trás", contagem: "\(atrasadas.count)", cor: .atrasado)
                 }
             }
-            .environment(\.editMode, .constant(selecionando ? .active : .inactive))
-            .fundoPrumo()
-            .refreshable { await loja.sync() }
-            .navigationTitle("Backlog")
-            .navigationSubtitle(selecionando ? (selecao.isEmpty ? "Toque nas tarefas para selecionar" : plural(selecao.count, "selecionada", "selecionadas")) : "")
-            .toolbar {
-                if algo || selecionando {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(selecionando ? "Cancelar" : "Selecionar") {
-                            withAnimation { selecionando.toggle(); selecao = [] }
-                        }
-                    }
+            if !agendadas.isEmpty {
+                Section {
+                    ForEach(agendadas) { t in LinhaAgendada(t: t) }
+                } header: {
+                    Cabecalho(titulo: "Agendadas", contagem: "\(agendadas.count)")
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if selecionando {
-                    BotaoLargo(titulo: selecao.isEmpty ? "Selecione tarefas" : "Mover \(selecao.count) para hoje", ativo: !selecao.isEmpty) {
-                        AcoesListas(loja: loja).moverParaHoje(Array(selecao))
-                        withAnimation { selecionando = false; selecao = [] }
-                    }
-                } else if algo || !agendadas.isEmpty {
-                    BotaoNovo(titulo: "Nova tarefa") { folha = .nova(quando: "backlog") }
-                }
+            if selecionando {
+                gruposSelecao(tarefas)
+            } else {
+                GruposPorSecao(linhas: tarefas, contagem: { "\($0.count)" }, backlog: true)
             }
-            .sensoryFeedback(.selection, trigger: selecao)
+            if tarefas.isEmpty && agendadas.isEmpty && atrasadas.isEmpty {
+                VStack(spacing: 16) {
+                    Text("Backlog vazio.").foregroundStyle(Color.secundario)
+                    Button("Nova tarefa") { folha = .nova(quando: "backlog") }
+                        .buttonStyle(.glassProminent).tint(.amarelo).foregroundStyle(.black)
+                        .font(.body.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 40)
+                .listRowBackground(Color.clear)
+            }
         }
+        .environment(\.editMode, .constant(selecionando ? .active : .inactive))
+        .fundoPrumo()
+        .refreshable { await loja.sync() }
+        .navigationTitle("Backlog")
+        .navigationSubtitle(selecionando ? (selecao.isEmpty ? "Toque nas tarefas para selecionar" : plural(selecao.count, "selecionada", "selecionadas")) : "")
+        .toolbar {
+            if algo || selecionando {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(selecionando ? "Cancelar" : "Selecionar") {
+                        withAnimation { selecionando.toggle(); selecao = [] }
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecionando {
+                BotaoLargo(titulo: selecao.isEmpty ? "Selecione tarefas" : "Mover \(selecao.count) para hoje", ativo: !selecao.isEmpty) {
+                    AcoesListas(loja: loja).moverParaHoje(Array(selecao))
+                    withAnimation { selecionando = false; selecao = [] }
+                }
+            } else if algo || !agendadas.isEmpty {
+                BotaoNovo(titulo: "Nova tarefa") { folha = .nova(quando: "backlog") }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selecao)
         .environment(\.selecionarNoBacklog) { id in
             withAnimation { selecionando = true; selecao = [id] }
         }

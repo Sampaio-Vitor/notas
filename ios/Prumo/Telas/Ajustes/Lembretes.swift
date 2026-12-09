@@ -81,7 +81,7 @@ enum Lembretes {
         let expr = """
         (() => { const list = []; for (const date of \(js(datas))) for (const t of tasksForDay(state, date)) \
         if (t.meeting && /^\\d\\d:\\d\\d$/.test(t.time || '') && !t.done) list.push({date, id: t.id, time: t.time, end: meetingEnd(t), text: t.text || ''}); \
-        return {aba: tabPrefs(state).reunioes ? 'agenda' : 'hoje', list}; })()
+        return {aba: 'hoje', list}; })()
         """
         guard let pauta: Pauta = loja.motor.valor(expr) else { return [] }
         let agora = Date()

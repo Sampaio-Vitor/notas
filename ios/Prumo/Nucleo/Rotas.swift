@@ -1,15 +1,13 @@
 import SwiftUI
 
-/// As abas, com os ids do PWA (`reunioes` é a Agenda e `compras` é a Casa, pelos nomes antigos
-/// guardados nas preferências).
+/// As quatro abas, com os ids do PWA (`compras` é a Casa, pelo nome antigo). A Agenda e o
+/// Backlog do PWA ficam dentro do Hoje, nos botões do topo.
 enum Aba: String, CaseIterable, Hashable {
-    case hoje, reunioes, backlog, notas, compras, contas
+    case hoje, notas, compras, contas
 
     var titulo: String {
         switch self {
         case .hoje: "Hoje"
-        case .reunioes: "Agenda"
-        case .backlog: "Backlog"
         case .notas: "Notas"
         case .compras: "Casa"
         case .contas: "Contas"
@@ -18,8 +16,6 @@ enum Aba: String, CaseIterable, Hashable {
     var icone: String {
         switch self {
         case .hoje: "checkmark.circle"
-        case .reunioes: "calendar"
-        case .backlog: "list.bullet"
         case .notas: "doc.text"
         case .compras: "house"
         case .contas: "creditcard"
@@ -32,10 +28,12 @@ enum Aba: String, CaseIterable, Hashable {
 final class Rotas {
     var aba: Aba = .hoje
     var ajustesAberto = false
-    /// Algo para a aba aberta mostrar ao chegar: ("nota", id), ("lista", id), ("dia", data)...
+    /// Algo para a aba aberta mostrar ao chegar: ("nota", id), ("lista", id), ("dia", data),
+    /// ("backlog", ""), ("agenda", "")...
     var destino: (tipo: String, id: String)?
 
     /// `prumo://hoje`, `prumo://notas/<id>`, `prumo://casa/<lista>`, `prumo://ajustes`.
+    /// `prumo://agenda` e `prumo://backlog` abrem o Hoje com a tela empilhada.
     func abrir(_ url: URL) {
         let partes = ([url.host()] + url.pathComponents.filter { $0 != "/" }).compactMap { $0 }
         guard let primeira = partes.first else { return }
@@ -43,8 +41,8 @@ final class Rotas {
         switch primeira {
         case "ajustes": ajustesAberto = true
         case "hoje": aba = .hoje; if let resto { destino = ("dia", resto) }
-        case "agenda": aba = .reunioes
-        case "backlog": aba = .backlog
+        case "agenda": aba = .hoje; destino = ("agenda", "")
+        case "backlog": aba = .hoje; destino = ("backlog", "")
         case "notas": aba = .notas; if let resto { destino = ("nota", resto) }
         case "casa", "compras": aba = .compras; if let resto { destino = ("lista", resto) }
         case "contas": aba = .contas

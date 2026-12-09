@@ -194,8 +194,8 @@ extension Loja {
         let primeiroDia = regra == .quinzenal && !(rep?.start ?? "").isEmpty ? rep!.start : presetData ?? hoje
         c.titulo = c.editandoRepeticao ? "Editar repetição" : task != nil ? "Editar tarefa" : ehReuniao ? "Nova reunião" : "Nova tarefa"
 
-        let prefs: [String: Bool] = ler("tabPrefs(state)", [:])
-        c.backlogLigado = prefs["backlog"] ?? true
+        // O Backlog sempre existe no app (botão no topo do Hoje), seja qual for a aba no PWA.
+        c.backlogLigado = true
         c.podeTrazer = c.nova && c.backlogLigado && lerBool("live(state, 'tasks').some(t => t.date === '')")
 
         if let task {

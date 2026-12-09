@@ -241,7 +241,7 @@ struct MenuDaTarefa: View {
         } label: {
             Label("Mover para data", systemImage: "calendar")
         }
-        if !t.date.isEmpty && loja.abasLigadas.contains(.backlog) {
+        if !t.date.isEmpty {
             Button("Mover para o Backlog", systemImage: "tray") { acoes.moverParaBacklog(t.id) }
         }
         if !outras.isEmpty {
