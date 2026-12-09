@@ -20,6 +20,8 @@ struct Raiz: View {
             }
         }
         .overlay(alignment: .bottom) { AvisoView() }
+        // Na primeira vez com a conta aberta, pede para notificar e liga os lembretes e os avisos.
+        .task(id: loja.eu?.id) { if loja.eu != nil { await Lembretes.primeiraVez(loja) } }
         .task(id: "\(loja.revisao)|\(loja.hoje)|\(loja.eu?.id ?? "")") { await Lembretes.agendar(loja) } // lembretes de reunião (Ajustes)
     }
 
