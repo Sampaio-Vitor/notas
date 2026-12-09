@@ -315,6 +315,8 @@ struct LinhaAfazerHoje: View {
                 .font(.subheadline)
                 .foregroundStyle(atrasado ? Color.atrasado : Color.secundario)
             }
+            // Quem faz: a pessoa, ou meio a meio para qualquer um (app.js: whoDisc).
+            DiscoQuem(quem: a.who)
         }
         .padding(.vertical, -2)
     }
