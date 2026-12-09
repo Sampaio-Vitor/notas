@@ -92,8 +92,6 @@ struct ContextoTarefa {
     var chaveDetalhes = ""
     var detalhes: Detalhes?
     var titulo = "Nova tarefa"
-    /// A aba Backlog está ligada.
-    var backlogLigado = true
     /// Tarefa nova com backlog: dá para trazer tarefas de lá.
     var podeTrazer = false
     /// Aberto pelo Backlog ("Tarefa salva no backlog." não precisa ser dito lá).
@@ -194,9 +192,7 @@ extension Loja {
         let primeiroDia = regra == .quinzenal && !(rep?.start ?? "").isEmpty ? rep!.start : presetData ?? hoje
         c.titulo = c.editandoRepeticao ? "Editar repetição" : task != nil ? "Editar tarefa" : ehReuniao ? "Nova reunião" : "Nova tarefa"
 
-        let prefs: [String: Bool] = ler("tabPrefs(state)", [:])
-        c.backlogLigado = prefs["backlog"] ?? true
-        c.podeTrazer = c.nova && c.backlogLigado && lerBool("live(state, 'tasks').some(t => t.date === '')")
+        c.podeTrazer = c.nova && lerBool("live(state, 'tasks').some(t => t.date === '')")
 
         if let task {
             c.passos = ler("taskSteps(state, \(js(["id": task.id, "from": task.from])))", [])

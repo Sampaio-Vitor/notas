@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// O que Hoje, o Calendário, a Agenda e o Backlog têm em comum: as consultas e gravações das
+// O que Hoje, o Calendário (com os Próximos dias) e o Backlog têm em comum: as consultas e gravações das
 // listas de tarefas (app.js: toggleTask, toggleStep, addStep, moveToSection, moveToDay,
 // moveToToday, carry, deleteTasks, editOccurrence...), as folhas que as telas abrem e o estado
 // de tela que não vai para o servidor (passos abertos, tarefas "assentando").
@@ -19,8 +19,8 @@ if (typeof hjTarefa === 'undefined') {
   };
   globalThis.hjCampos = t => { const {id, ...f} = t; return f; };
   globalThis.hjLinhas = list => list.map(t => ({t, p: taskSteps(state, t), d: !!taskDetails(state, t), v: !state.tasks[t.id]}));
-  // Com a Agenda ligada, reuniões saem do Hoje.
-  globalThis.hjDoDia = date => tasksForDay(state, date).filter(t => !(tabPrefs(state).reunioes && t.meeting));
+  // No app a Agenda não é aba (fica no Calendário): as reuniões aparecem no Hoje, ligada ou não no PWA.
+  globalThis.hjDoDia = date => tasksForDay(state, date);
   globalThis.hjAlternar = id => {
     const t = hjTarefa(id);
     if (!t) return [];
@@ -118,7 +118,7 @@ func diaDaOcorrencia(_ id: String) -> String? {
 extension Loja {
     fileprivate func prepararListas() { motor.rodar(JS_LISTAS) }
 
-    /// As tarefas de um dia (com as previstas das repetições), sem as reuniões quando a Agenda está ligada.
+    /// As tarefas de um dia (com as previstas das repetições e as reuniões).
     func listasDoDia(_ data: String) -> [LinhaDia] {
         prepararListas()
         return ler("hjLinhas(hjDoDia(\(js(data))))", [])

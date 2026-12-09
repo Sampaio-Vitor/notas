@@ -3,7 +3,7 @@ import UIKit
 
 /// O formulário de tarefa (app.js: taskSheet), numa folha. Quem abre:
 /// - `TarefaSheet(id: t.id)` edita uma tarefa gravada (ou ocorrência prevista, pelo id `r-<rep>-<data>`);
-/// - `TarefaSheet(repeticao: r.id)` edita uma repetição (Ajustes → Repetições, Agenda);
+/// - `TarefaSheet(repeticao: r.id)` edita uma repetição (Ajustes → Repetições, Próximos dias);
 /// - `TarefaSheet(quando: "today" | "later" | "backlog", data: "AAAA-MM-DD", reuniao: true, horario: "14:00")` cria.
 /// A gravação fica em TarefaLogica.swift; aqui só os campos.
 struct TarefaSheet: View {
@@ -335,7 +335,7 @@ struct TarefaSheet: View {
     @ViewBuilder private func quandoSecao(_ c: ContextoTarefa) -> some View {
         let opcoes: [(QuandoTarefa, String)] = (c.diaPassado.isEmpty ? [] : [(.dia, rotuloDiaPassado(c.diaPassado))])
             + [(.hoje, "Hoje"), (.outroDia, "Outro dia")]
-            + (c.backlogLigado || c.inicial.quando == .backlog ? [(.backlog, "Backlog")] : [])
+            + [(.backlog, "Backlog")]
         Section {
             Picker("Quando", selection: $f.quando) {
                 ForEach(opcoes, id: \.0) { Text($0.1).tag($0.0) }

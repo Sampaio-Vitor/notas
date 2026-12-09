@@ -2,7 +2,7 @@ import SwiftUI
 
 /// O Calendário (app.js: pageHistory): a semana com um indicador por dia, qualquer dia passado
 /// ou futuro, e as tarefas do dia escolhido. Dias passados trazem as pendentes para hoje.
-/// Uma tarefa arrastada até um dia da semana vai para ele.
+/// Uma tarefa arrastada até um dia da semana vai para ele. "Próximos dias" mostra a antiga Agenda.
 struct CalendarioView: View {
     var inicio: String
     @Environment(Loja.self) private var loja
@@ -10,18 +10,35 @@ struct CalendarioView: View {
     @Environment(\.dismiss) private var voltar
     @State private var data: String?
     @State private var escolhendo = false
+    @Binding var proximos: Bool
 
     var body: some View {
         let d = data ?? inicio, hoje = loja.hoje
-        ListaDoDia(data: d, calendario: true)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                FaixaSemana(selecionado: d) { novo in withAnimation(.snappy) { data = novo } }
-                    .padding(.horizontal, 8).padding(.bottom, 6)
-                    .background(Color.black)
+        Group {
+            if proximos { ProximosDiasView() } else { ListaDoDia(data: d, calendario: true) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 8) {
+                Picker("Mostrar", selection: $proximos.animation(.snappy)) {
+                    Text("Dia").tag(false)
+                    Text("Próximos dias").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                if !proximos {
+                    FaixaSemana(selecionado: d) { novo in withAnimation(.snappy) { data = novo } }
+                        .padding(.horizontal, 8)
+                }
             }
-            .navigationTitle(titulo(d))
-            .navigationSubtitle(subtitulo(d))
-            .toolbar {
+            .padding(.bottom, 6)
+            .background(Color.black)
+        }
+        .navigationTitle(proximos ? "Calendário" : titulo(d))
+        .navigationSubtitle(proximos ? dataLonga(hoje) : subtitulo(d))
+        // Compacto: o título grande ficaria escondido atrás do seletor e da semana.
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !proximos {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { escolhendo = true } label: { Image(systemName: "calendar") }
                         .accessibilityLabel("Escolher dia")
@@ -35,20 +52,23 @@ struct CalendarioView: View {
                         }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if d >= hoje {
-                    // Hoje e os dias adiante recebem tarefas; os passados só devolvem o que ficou.
-                    BotaoNovo(titulo: "Nova tarefa") { abrir(d > hoje ? .nova(quando: "later", data: d) : .nova(quando: "today")) }
-                } else {
-                    let n = loja.lerNumero("pendingOn(state, \(js(d))).length")
-                    if n > 0 {
-                        BotaoLargo(titulo: n == 1 ? "Trazer 1 pendente para hoje" : "Trazer \(n) pendentes para hoje") {
-                            AcoesListas(loja: loja).trazer(de: d)
-                            voltar()
-                        }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if proximos {
+                BotaoNovo(titulo: "Nova reunião") { abrir(.nova(quando: "today", reuniao: true)) }
+            } else if d >= hoje {
+                // Hoje e os dias adiante recebem tarefas; os passados só devolvem o que ficou.
+                BotaoNovo(titulo: "Nova tarefa") { abrir(d > hoje ? .nova(quando: "later", data: d) : .nova(quando: "today")) }
+            } else {
+                let n = loja.lerNumero("pendingOn(state, \(js(d))).length")
+                if n > 0 {
+                    BotaoLargo(titulo: n == 1 ? "Trazer 1 pendente para hoje" : "Trazer \(n) pendentes para hoje") {
+                        AcoesListas(loja: loja).trazer(de: d)
+                        voltar()
                     }
                 }
             }
+        }
     }
 
     private func titulo(_ d: String) -> String {

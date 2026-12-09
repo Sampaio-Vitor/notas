@@ -8,15 +8,7 @@ extension Loja {
         secoes.first { $0.id == id }?.name ?? "Sem seção"
     }
 
-    /// Abas ligadas por esta pessoa (model.js: tabPrefs). Hoje sempre aparece.
-    var abasLigadas: [Aba] {
-        let p: [String: Bool] = ler("tabPrefs(state)", [:])
-        return Aba.allCases.filter { $0 == .hoje || p[$0.rawValue] ?? false }
-    }
-    /// Com a Agenda ligada, reuniões saem do Hoje.
-    var reunioesAParte: Bool { lerBool("tabPrefs(state).reunioes") }
-
-    /// Tarefas avulsas planejadas para um dia que passou (ponto vermelho no Backlog).
+    /// Tarefas avulsas planejadas para um dia que passou (ponto vermelho no botão do Backlog).
     var temAtrasadas: Bool { lerBool("overdueTasks(state, \(js(hoje))).length") }
     /// Notas escritas por um agente que a pessoa ainda não abriu.
     var notasNaoVistas: Int { lerNumero("liveMemos(state).filter(memoUnseen).length") }

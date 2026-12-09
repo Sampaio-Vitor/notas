@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// A Agenda (app.js: viewReunioes): o que tem horário hoje, marcável; os próximos 6 dias com
-/// as repetições e as avulsas; e "Mais adiante". Tocar numa repetição edita a repetição.
-struct AgendaView: View {
+/// Os próximos dias, no Calendário (era a aba Agenda; app.js: viewReunioes): o que tem horário
+/// hoje, marcável; os próximos 6 dias com as repetições e as avulsas; e "Mais adiante". Tocar
+/// numa repetição edita a repetição.
+struct ProximosDiasView: View {
     @Environment(Loja.self) private var loja
-    @State private var folha: FolhaListas?
+    @Environment(\.abrirFolhaListas) private var abrir
 
     /// Um item dos próximos dias: tarefa avulsa ou repetição (`repeats`).
     private struct Item: Decodable, Identifiable {
@@ -24,42 +25,34 @@ struct AgendaView: View {
         let agora = loja.listasLinhas("live(state, 'tasks').filter(t => t.date === \(js(hoje)) && onAgenda(t))")
         let visao = loja.ler(consulta(hoje), Visao(dias: [], adiante: []))
         let secoes = loja.secoes
-        NavigationStack {
-            List {
-                FaixaStatus()
-                if agora.isEmpty {
-                    Vazio(texto: "Nada na agenda hoje.")
-                } else {
-                    Section {
-                        ForEach(EstadoListas.shared.ordenar(agora)) { l in LinhasDaTarefa(linha: l) }
-                    } header: {
-                        Cabecalho(titulo: "Hoje", contagem: deTotal(agora))
-                    }
-                }
-                ForEach(visao.dias, id: \.date) { dia in
-                    Section {
-                        ForEach(dia.items) { item in linha(item, mostrarDia: false, secoes: secoes) }
-                    } header: {
-                        Cabecalho(titulo: cap(proximoDia(dia.date, hoje: hoje)), contagem: "\(dia.items.count)")
-                    }
-                }
-                if !visao.adiante.isEmpty {
-                    Section {
-                        ForEach(visao.adiante) { item in linha(item, mostrarDia: true, secoes: secoes) }
-                    } header: {
-                        Cabecalho(titulo: "Mais adiante", contagem: "\(visao.adiante.count)")
-                    }
+        List {
+            FaixaStatus()
+            if agora.isEmpty {
+                Vazio(texto: "Nada com horário hoje.")
+            } else {
+                Section {
+                    ForEach(EstadoListas.shared.ordenar(agora)) { l in LinhasDaTarefa(linha: l) }
+                } header: {
+                    Cabecalho(titulo: "Hoje", contagem: deTotal(agora))
                 }
             }
-            .fundoPrumo()
-            .refreshable { await loja.sync() }
-            .navigationTitle("Agenda")
-            .navigationSubtitle(dataLonga(hoje))
-            .safeAreaInset(edge: .bottom) {
-                BotaoNovo(titulo: "Nova reunião") { folha = .nova(quando: "today", reuniao: true) }
+            ForEach(visao.dias, id: \.date) { dia in
+                Section {
+                    ForEach(dia.items) { item in linha(item, mostrarDia: false, secoes: secoes) }
+                } header: {
+                    Cabecalho(titulo: cap(proximoDia(dia.date, hoje: hoje)), contagem: "\(dia.items.count)")
+                }
+            }
+            if !visao.adiante.isEmpty {
+                Section {
+                    ForEach(visao.adiante) { item in linha(item, mostrarDia: true, secoes: secoes) }
+                } header: {
+                    Cabecalho(titulo: "Mais adiante", contagem: "\(visao.adiante.count)")
+                }
             }
         }
-        .folhasListas($folha)
+        .fundoPrumo()
+        .refreshable { await loja.sync() }
     }
 
     /// Os próximos 6 dias (repetições do dia e avulsas, por horário) e o que vem depois.
@@ -78,7 +71,7 @@ struct AgendaView: View {
 
     private func linha(_ item: Item, mostrarDia: Bool, secoes: [Secao]) -> some View {
         Button {
-            folha = item.repeats ? .repeticao(item.id) : .editar(item.id)
+            abrir(item.repeats ? .repeticao(item.id) : .editar(item.id))
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
