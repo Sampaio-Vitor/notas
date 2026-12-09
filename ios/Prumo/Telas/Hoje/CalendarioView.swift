@@ -10,12 +10,7 @@ struct CalendarioView: View {
     @Environment(\.dismiss) private var voltar
     @State private var data: String?
     @State private var escolhendo = false
-    @State private var proximos: Bool
-
-    init(inicio: String, proximos: Bool = false) {
-        self.inicio = inicio
-        _proximos = State(initialValue: proximos)
-    }
+    @Binding var proximos: Bool
 
     var body: some View {
         let d = data ?? inicio, hoje = loja.hoje
@@ -38,7 +33,7 @@ struct CalendarioView: View {
             .padding(.bottom, 6)
             .background(Color.black)
         }
-        .navigationTitle(proximos ? "Próximos dias" : titulo(d))
+        .navigationTitle(proximos ? "Calendário" : titulo(d))
         .navigationSubtitle(proximos ? dataLonga(hoje) : subtitulo(d))
         // Compacto: o título grande ficaria escondido atrás do seletor e da semana.
         .navigationBarTitleDisplayMode(.inline)

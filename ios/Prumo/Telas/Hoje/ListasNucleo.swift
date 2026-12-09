@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// O que Hoje, o Calendário, a Agenda e o Backlog têm em comum: as consultas e gravações das
+// O que Hoje, o Calendário (com os Próximos dias) e o Backlog têm em comum: as consultas e gravações das
 // listas de tarefas (app.js: toggleTask, toggleStep, addStep, moveToSection, moveToDay,
 // moveToToday, carry, deleteTasks, editOccurrence...), as folhas que as telas abrem e o estado
 // de tela que não vai para o servidor (passos abertos, tarefas "assentando").

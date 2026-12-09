@@ -5,7 +5,7 @@ import UIKit
 /// próximos dias, que era a Agenda).
 enum PaginaHoje: Hashable {
     case backlog
-    case calendario(String, proximos: Bool = false)
+    case calendario(String)
 }
 
 /// Hoje (app.js: viewHoje e viewOtherDay): as tarefas do dia por seção, o aviso das pendências
@@ -18,6 +18,8 @@ struct HojeView: View {
     @State private var dia: String?
     @State private var folha: FolhaListas?
     @State private var pilha: [PaginaHoje] = []
+    /// O Calendário em "Próximos dias"; fica aqui para `prumo://agenda` mudar o modo mesmo com ele aberto.
+    @State private var proximosDias = false
     @State private var arrasto: CGFloat = 0
     @State private var largura: CGFloat = 400
     @State private var vindoDe: Edge = .trailing
@@ -41,6 +43,9 @@ struct HojeView: View {
                 // Sem as setas no topo: com VoiceOver, o dia muda pelas ações.
                 .accessibilityAction(named: "Dia anterior") { mudar(-1) }
                 .accessibilityAction(named: "Próximo dia") { mudar(1) }
+                .accessibilityScrollAction { borda in
+                    if borda == .leading { mudar(-1) } else if borda == .trailing { mudar(1) }
+                }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { largura = $0 }
                 .navigationTitle(ehHoje ? "Hoje" : tituloDia(data, hoje: hoje))
                 .navigationSubtitle(subtitulo(data))
@@ -48,7 +53,7 @@ struct HojeView: View {
                 .navigationDestination(for: PaginaHoje.self) { p in
                     switch p {
                     case .backlog: BacklogView()
-                    case .calendario(let inicio, let proximos): CalendarioView(inicio: inicio, proximos: proximos)
+                    case .calendario(let inicio): CalendarioView(inicio: inicio, proximos: $proximosDias)
                     }
                 }
                 .safeAreaInset(edge: .bottom) { rodape(data) }
@@ -99,7 +104,7 @@ struct HojeView: View {
         // Sem ‹ ›: deslizar já muda o dia. O Backlog e a Agenda deixaram de ser abas e vêm para cá.
         ToolbarItemGroup(placement: .topBarTrailing) {
             let atrasadas = loja.temAtrasadas
-            Button { pilha.append(.backlog) } label: {
+            Button { pilha = [.backlog] } label: {
                 Image(systemName: "list.bullet")
                     .overlay(alignment: .topTrailing) {
                         if atrasadas {
@@ -108,7 +113,7 @@ struct HojeView: View {
                     }
             }
             .accessibilityLabel(atrasadas ? "Backlog, com tarefas atrasadas" : "Backlog")
-            Button { pilha.append(.calendario(mostrado)) } label: { Image(systemName: "calendar") }
+            Button { proximosDias = false; pilha = [.calendario(mostrado)] } label: { Image(systemName: "calendar") }
                 .accessibilityLabel("Calendário")
         }
     }
@@ -126,7 +131,7 @@ struct HojeView: View {
                     mudar(0)
                 }
             }
-        } else if !loja.listasDoDia(hoje).isEmpty || !afazeresNoHoje(loja).isEmpty {
+        } else if !loja.listasDoDia(hoje).isEmpty || !loja.afazeresDeHoje.isEmpty {
             BotaoNovo(titulo: "Nova tarefa") { folha = .nova(quando: "today") }
         }
     }
@@ -162,7 +167,7 @@ struct HojeView: View {
         rotas.aba = .hoje
         switch d.tipo {
         case "backlog": dia = nil; pilha = [.backlog]; return
-        case "agenda": dia = nil; pilha = [.calendario(loja.hoje, proximos: true)]; return
+        case "agenda": dia = nil; proximosDias = true; pilha = [.calendario(loja.hoje)]; return
         default: pilha = []
         }
         let alvo = d.id == "amanha" || d.id == "amanhã" ? Datas.somar(loja.hoje, dias: 1) : d.id
@@ -171,13 +176,10 @@ struct HojeView: View {
     }
 }
 
-/// Os afazeres da Casa no Hoje.
-@MainActor func afazeresNoHoje(_ loja: Loja) -> [Afazer] { loja.afazeresDeHoje }
-
 /// A lista de um dia: grupos por seção e, hoje, o aviso de pendências e a Casa.
 struct ListaDoDia: View {
     var data: String
-    /// No Calendário: todas as tarefas do dia (também as reuniões), sem aviso nem Casa.
+    /// No Calendário: as tarefas do dia, sem aviso nem Casa.
     var calendario = false
     @Environment(Loja.self) private var loja
     @Environment(Rotas.self) private var rotas
@@ -186,8 +188,8 @@ struct ListaDoDia: View {
 
     var body: some View {
         let hoje = loja.hoje, ehHoje = data == hoje && !calendario, adiante = data > hoje
-        let linhas = calendario ? loja.listasLinhas("tasksForDay(state, \(js(data)))") : loja.listasDoDia(data)
-        let afazeres = ehHoje ? afazeresNoHoje(loja) : []
+        let linhas = loja.listasDoDia(data)
+        let afazeres = ehHoje ? loja.afazeresDeHoje : []
         List {
             FaixaStatus()
             if ehHoje { AvisoPendentes() }

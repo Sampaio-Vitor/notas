@@ -6,7 +6,7 @@ import SwiftUI
 /// Hoje, pelo botão do topo.
 struct BacklogView: View {
     @Environment(Loja.self) private var loja
-    @State private var folha: FolhaListas?
+    @Environment(\.abrirFolhaListas) private var abrir
     @State private var selecionando = false
     @State private var selecao = Set<String>()
 
@@ -43,7 +43,7 @@ struct BacklogView: View {
             if tarefas.isEmpty && agendadas.isEmpty && atrasadas.isEmpty {
                 VStack(spacing: 16) {
                     Text("Backlog vazio.").foregroundStyle(Color.secundario)
-                    Button("Nova tarefa") { folha = .nova(quando: "backlog") }
+                    Button("Nova tarefa") { abrir(.nova(quando: "backlog")) }
                         .buttonStyle(.glassProminent).tint(.amarelo).foregroundStyle(.black)
                         .font(.body.weight(.semibold))
                 }
@@ -72,14 +72,13 @@ struct BacklogView: View {
                     withAnimation { selecionando = false; selecao = [] }
                 }
             } else if algo || !agendadas.isEmpty {
-                BotaoNovo(titulo: "Nova tarefa") { folha = .nova(quando: "backlog") }
+                BotaoNovo(titulo: "Nova tarefa") { abrir(.nova(quando: "backlog")) }
             }
         }
         .sensoryFeedback(.selection, trigger: selecao)
         .environment(\.selecionarNoBacklog) { id in
             withAnimation { selecionando = true; selecao = [id] }
         }
-        .folhasListas($folha)
         .onChange(of: loja.revisao) { _, _ in if selecionando && !algo { selecionando = false } }
     }
 

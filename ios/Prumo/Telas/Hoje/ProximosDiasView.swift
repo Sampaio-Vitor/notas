@@ -28,7 +28,7 @@ struct ProximosDiasView: View {
         List {
             FaixaStatus()
             if agora.isEmpty {
-                Vazio(texto: "Nada na agenda hoje.")
+                Vazio(texto: "Nada com horário hoje.")
             } else {
                 Section {
                     ForEach(EstadoListas.shared.ordenar(agora)) { l in LinhasDaTarefa(linha: l) }
