@@ -34,7 +34,7 @@ enum Lembretes {
     }
 
     private struct Reuniao: Decodable { var date: String, id: String, time: String, end: String, text: String }
-    private struct Pauta: Decodable { var aba: String, list: [Reuniao] }
+    private struct Pauta: Decodable { var list: [Reuniao] }
 
     /// Pede permissão ao ligar. Devolve se ficou permitido.
     static func pedirPermissao() async -> Bool {
@@ -81,7 +81,7 @@ enum Lembretes {
         let expr = """
         (() => { const list = []; for (const date of \(js(datas))) for (const t of tasksForDay(state, date)) \
         if (t.meeting && /^\\d\\d:\\d\\d$/.test(t.time || '') && !t.done) list.push({date, id: t.id, time: t.time, end: meetingEnd(t), text: t.text || ''}); \
-        return {aba: tabPrefs(state).reunioes ? 'agenda' : 'hoje', list}; })()
+        return {list}; })()
         """
         guard let pauta: Pauta = loja.motor.valor(expr) else { return [] }
         let agora = Date()
@@ -99,9 +99,9 @@ enum Lembretes {
                 c.body = "Começa em \(lead) min · \(r.time)–\(r.end)"
                 c.sound = .default
                 c.threadIdentifier = "reunioes"
-                c.userInfo = ["abrir": "prumo://\(pauta.aba)"]
+                c.userInfo = ["abrir": "prumo://hoje"]
                 let comp = Datas.calendario.dateComponents([.year, .month, .day, .hour, .minute], from: quando)
-                let id = [prefixo + r.date, r.id, r.time, r.end, String(lead), pauta.aba, r.text].joined(separator: "|")
+                let id = [prefixo + r.date, r.id, r.time, r.end, String(lead), "hoje", r.text].joined(separator: "|")
                 saida.append((quando, UNNotificationRequest(identifier: id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: comp, repeats: false))))
             }
         }

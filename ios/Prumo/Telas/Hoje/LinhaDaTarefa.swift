@@ -193,6 +193,7 @@ private struct SegurarTarefa: ViewModifier {
         } else {
             content
                 .contextMenu { MenuDaTarefa(t: t, prevista: prevista, temPassos: temPassos) }
+                .background { SondaArraste() }
                 .onDrag { EstadoListas.shared.arrastar(t.id) } preview: {
                     Text(t.text).padding(.horizontal, 14).padding(.vertical, 10)
                         .background(Color.grupo2, in: .capsule)
@@ -240,7 +241,7 @@ struct MenuDaTarefa: View {
         } label: {
             Label("Mover para data", systemImage: "calendar")
         }
-        if !t.date.isEmpty && loja.abasLigadas.contains(.backlog) {
+        if !t.date.isEmpty {
             Button("Mover para o Backlog", systemImage: "tray") { acoes.moverParaBacklog(t.id) }
         }
         if !outras.isEmpty {

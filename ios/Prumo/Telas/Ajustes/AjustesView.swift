@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Ajustes (app.js: viewAjustes), numa folha aberta pelo avatar do Hoje: conta e servidor,
-/// seções, abas, repetições, lembretes de reunião, backup e sair.
+/// seções, repetições, lembretes de reunião, backup e sair. As abas são fixas: Hoje, Notas,
+/// Casa e Contas; o Backlog e o Calendário (com os próximos dias) abrem pelo topo do Hoje.
 struct AjustesView: View {
     @Environment(Loja.self) private var loja
     @Environment(Rotas.self) private var rotas
@@ -26,7 +27,6 @@ struct AjustesView: View {
                 FaixaStatus()
                 conta
                 secoes
-                abas
                 repeticoes
                 notificacoes
                 dados
@@ -191,41 +191,16 @@ struct AjustesView: View {
         }
     }
 
-    // MARK: - Abas
-
-    private static let opcionais: [(Aba, String)] = [(.reunioes, "Agenda"), (.backlog, "Backlog"), (.notas, "Notas"), (.compras, "Casa"), (.contas, "Contas")]
-
-    @ViewBuilder private var abas: some View {
-        let prefs: [String: Bool] = loja.ler("tabPrefs(state)", [:])
-        Section {
-            ForEach(Self.opcionais, id: \.0) { aba, rotulo in
-                Toggle(isOn: Binding(get: { prefs[aba.rawValue] ?? false },
-                                     set: { loja.commit("prefs", "tabs", [aba.rawValue: .b($0)]) })) {
-                    Label(rotulo, systemImage: aba.icone)
-                }
-                .tint(.amarelo)
-            }
-        } header: {
-            Text("Abas")
-        } footer: {
-            Text("Hoje sempre aparece; Ajustes abre pelo seu nome no topo de Hoje. A Agenda mostra tudo que tem horário; com ela ligada, as reuniões saem do Hoje e ficam só lá.")
-        }
-        .listRowBackground(Color.grupo)
-    }
-
     // MARK: - Repetições
 
     @ViewBuilder private var repeticoes: some View {
         let n = loja.lerNumero("live(state, 'repeats').length")
-        let contas = loja.lerBool("tabPrefs(state).contas")
         Section("Repetições") {
             NavigationLink(value: PaginaAjustes.repeticoes) {
                 LabeledContent("Tarefas que se repetem", value: "\(n)")
             }
-            if contas {
-                NavigationLink(value: PaginaAjustes.contas) {
-                    LabeledContent("Contas recorrentes", value: "\(loja.lerNumero("repeatingBills(state).length"))")
-                }
+            NavigationLink(value: PaginaAjustes.contas) {
+                LabeledContent("Contas recorrentes", value: "\(loja.lerNumero("repeatingBills(state).length"))")
             }
         }
         .listRowBackground(Color.grupo)
@@ -317,7 +292,7 @@ struct AjustesView: View {
         c.title = "Lembrete de teste"
         c.body = "Começa em 10 min · assim chegam os lembretes de reunião"
         c.sound = .default
-        c.userInfo = ["abrir": loja.lerBool("tabPrefs(state).reunioes") ? "prumo://agenda" : "prumo://hoje"]
+        c.userInfo = ["abrir": "prumo://hoje"]
         let pedido = UNNotificationRequest(identifier: "teste-\(novoId())", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false))
         Task {
             try? await UNUserNotificationCenter.current().add(pedido)
