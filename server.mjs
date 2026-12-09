@@ -10,6 +10,7 @@ import {SPACE_TOOLS, SPACE_TOOL_NAMES, spaceTool} from './mcp-espaco.mjs';
 import {validate} from './validacao.mjs';
 import webpush from 'web-push';
 import {casaAlerts, casaMessages, meetingReminders, stillTrue, choreKey} from './push.mjs';
+import {apnsConfig, createApns, tokenOk} from './apns.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const host = process.env.HOST || '127.0.0.1', port = Number(process.env.PORT || 4329);
@@ -131,10 +132,28 @@ function pushEndpointOk(endpoint) {
   } catch { return false; }
 }
 const b64Bytes = v => typeof v === 'string' && /^[A-Za-z0-9_-]+={0,2}$/.test(v) ? Buffer.from(v, 'base64url').length : 0;
-const hasDevices = userId => !!db.prepare('SELECT 1 FROM push_subscriptions WHERE user_id=? LIMIT 1').get(userId);
+// The native app's devices (APNs tokens), when the server has a key to sign with.
+db.exec('CREATE TABLE IF NOT EXISTS apns_devices (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, env TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)');
+const apns = createApns(apnsConfig());
+const hasDevices = userId => !!db.prepare('SELECT 1 FROM push_subscriptions WHERE user_id=? LIMIT 1').get(userId)
+  || (!!apns && !!db.prepare('SELECT 1 FROM apns_devices WHERE user_id=? LIMIT 1').get(userId));
+async function apnsTo(userId, message, {TTL, urgency} = {}, token) {
+  if (!apns) return 0;
+  const devices = db.prepare('SELECT token, env FROM apns_devices WHERE user_id=?').all(userId).filter(d => !token || d.token === token);
+  const sent = await Promise.all(devices.map(async d => {
+    const r = await apns.send(d.token, d.env, message, {ttl: TTL ?? 86400, urgent: urgency === 'high'});
+    if (r.gone) db.prepare('DELETE FROM apns_devices WHERE token=?').run(d.token);
+    return r.ok;
+  }));
+  return sent.filter(Boolean).length;
+}
 // Sends to every device of a person (or only `endpoint`); answers how many accepted it.
+// `native: false` leaves out the app, which schedules some notifications itself.
 async function pushTo(userId, message, options = {}, endpoint) {
+  const {native = true, ...webOptions} = options;
+  options = webOptions;
   const subs = db.prepare('SELECT endpoint, keys FROM push_subscriptions WHERE user_id=?').all(userId).filter(s => !endpoint || s.endpoint === endpoint);
+  const toApp = native && !endpoint ? apnsTo(userId, message, options) : 0;
   const sent = await Promise.all(subs.map(async s => {
     try {
       // web-push signs and encrypts; fetch sends, with a timeout and without following redirects.
@@ -150,7 +169,7 @@ async function pushTo(userId, message, options = {}, endpoint) {
       return false;
     }
   }));
-  return sent.filter(Boolean).length;
+  return sent.filter(Boolean).length + await toApp;
 }
 // Casa changes wait a few seconds per person, so a batch of items typed one by one
 // (each one its own request) becomes one notification. When it goes out, each alert is
@@ -205,7 +224,8 @@ function remindMeetings() {
       const key = `${u.id}|${r.key}`;
       if (db.prepare('INSERT OR IGNORE INTO push_sent VALUES (?,?)').run(key, Date.now()).changes === 0) continue;
       const {key: _, ...message} = r;
-      void pushTo(u.id, message, {TTL: 600, urgency: 'high'});
+      // The app reminds of meetings on its own, with local notifications.
+      void pushTo(u.id, message, {TTL: 600, urgency: 'high', native: false});
     }
   }
 }
@@ -652,6 +672,18 @@ const server = http.createServer(async (req, res) => {
         db.prepare('DELETE FROM push_subscriptions WHERE user_id=? AND endpoint NOT IN (SELECT endpoint FROM push_subscriptions WHERE user_id=? ORDER BY created DESC, rowid DESC LIMIT 10)').run(user.id, user.id);
         return json(200, {ok: true});
       }
+      // The native app: its APNs token, from the sandbox (a build from Xcode) or production.
+      if (route('POST', '/api/push/apns')) {
+        const {token, env} = await body(req);
+        if (!tokenOk(token) || !['sandbox', 'production'].includes(env)) return json(400, {error: 'Aparelho inválido'});
+        db.prepare('INSERT OR REPLACE INTO apns_devices(token,user_id,env) VALUES (?,?,?)').run(token.toLowerCase(), user.id, env);
+        db.prepare('DELETE FROM apns_devices WHERE user_id=? AND token NOT IN (SELECT token FROM apns_devices WHERE user_id=? ORDER BY created DESC, rowid DESC LIMIT 10)').run(user.id, user.id);
+        return json(200, {ok: true, sending: !!apns});
+      }
+      if (route('POST', '/api/push/apns/remove')) {
+        db.prepare('DELETE FROM apns_devices WHERE token=? AND user_id=?').run(String((await body(req)).token || '').toLowerCase(), user.id);
+        return json(200, {ok: true});
+      }
       if (route('POST', '/api/push/unsubscribe')) {
         db.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND user_id=?').run(String((await body(req)).endpoint || ''), user.id);
         return json(200, {ok: true});
@@ -660,7 +692,7 @@ const server = http.createServer(async (req, res) => {
       if (route('POST', '/api/push/test')) {
         if (limited(req)) return json(429, {error: 'Aguarde um minuto e tente novamente.'});
         const endpoint = String((await body(req)).endpoint || '') || undefined;
-        if (!db.prepare('SELECT 1 FROM push_subscriptions WHERE user_id=? AND (? IS NULL OR endpoint=?)').get(user.id, endpoint ?? null, endpoint ?? null)) return json(404, {error: 'Este aparelho não está inscrito. Desligue e ligue as notificações.'});
+        if (!db.prepare('SELECT 1 FROM push_subscriptions WHERE user_id=? AND (? IS NULL OR endpoint=?)').get(user.id, endpoint ?? null, endpoint ?? null) && !(endpoint === undefined && hasDevices(user.id))) return json(404, {error: 'Este aparelho não está inscrito. Desligue e ligue as notificações.'});
         const sent = await pushTo(user.id, {title: 'Notas', body: 'Notificações ligadas neste aparelho.', url: '/?aba=ajustes'}, {}, endpoint);
         return sent ? json(200, {ok: true}) : json(502, {error: 'O serviço de notificações recusou o envio.'});
       }

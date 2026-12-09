@@ -22,6 +22,11 @@ services:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Defina PUBLIC_ORIGIN com o endereço HTTPS}
       # Contato enviado aos serviços de push (opcional; padrão: PUBLIC_ORIGIN).
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Notificações do app iOS (Prumo): a chave .p8 do APNs (quebras de linha como \n),
+      # o id dela e o do time. Vazio = o app não recebe os avisos de Casa.
+      APNS_KEY: ${APNS_KEY:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
       # A porta só existe no loopback: todo acesso passa pelo proxy HTTPS local.
       TRUST_PROXY: "1"
       TZ: America/Sao_Paulo
