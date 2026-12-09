@@ -157,6 +157,23 @@ struct OperacoesTests {
         #expect(recusadas == "[]")
     }
 
+    /// A faixa de meses da aba Contas: da primeira conta até 12 meses à frente (ou até a última
+    /// gravada) e os meses que ficaram com conta atrasada.
+    @Test func faixaDeMesesDasContas() {
+        let atual = String(loja.hoje.prefix(7)), antes = Datas.somarMeses(atual, -3), longe = Datas.somarMeses(atual, 20)
+        var f: FaixaContas = loja.contasLer("faixa()", FaixaContas())
+        #expect(f.ini == atual && f.fim == Datas.somarMeses(atual, 12) && f.atrasados.isEmpty)
+        loja.commit("bills", "velha", ["text": "Luz", "amount": .i(100), "due": .i(10), "month": .s(antes), "done": .b(false), "repeat": .b(false)])
+        loja.commit("bills", "paga", ["text": "Água", "amount": .i(100), "due": .i(10), "month": .s(Datas.somarMeses(atual, -1)), "done": .b(true), "repeat": .b(false)])
+        loja.commit("bills", "longe", ["text": "Domínio", "amount": .i(100), "due": .i(1), "month": .s(longe), "done": .b(false), "repeat": .b(false)])
+        // Neste mês, só a que venceu antes de hoje.
+        loja.commit("bills", "hoje", ["text": "Gás", "amount": .i(100), "due": .i(Datas.dia(loja.hoje)), "month": .s(atual), "done": .b(false), "repeat": .b(false)])
+        f = loja.contasLer("faixa()", FaixaContas())
+        #expect(f.ini == antes && f.fim == longe)
+        #expect(f.atrasados == [antes])
+        #expect(recusadas == "[]")
+    }
+
     @Test func casaComprasEAfazeres() {
         loja.adicionarItem("Pão")
         loja.adicionarItem("pao") // mesmo item, não duplica

@@ -51,6 +51,20 @@ enum ContasJS {
           const aPagar = porVencimento(real.filter(b => !b.done)), pagas = porVencimento(real.filter(b => b.done));
           return {aPagar: aPagar.map(linha), pagas: pagas.map(linha), previstas: projected.map(linha), acumulando, falta: soma(aPagar), previsto: soma(projected)};
         },
+        // A faixa de meses da visão Mês: da primeira conta gravada até 12 meses à frente (ou até a
+        // última conta gravada, se for depois) e os meses que ficaram com conta atrasada: num mês
+        // que passou, qualquer uma não paga; neste, as que venceram antes de hoje.
+        faixa() {
+          const dia = Number(H.slice(8, 10)), contas = live(state, 'bills').filter(b => /^\d{4}-\d{2}$/.test(b.month || ''));
+          let ini = atual(), fim = shiftMonth(atual(), 12);
+          const atrasados = new Set();
+          for (const b of contas) {
+            if (b.month < ini) ini = b.month;
+            if (b.month > fim) fim = b.month;
+            if (!b.done && (b.month < atual() || (b.month === atual() && b.due && b.due < dia))) atrasados.add(b.month);
+          }
+          return {ini, fim, atrasados: [...atrasados]};
+        },
         // app.js: agendadasBody
         agendadas() {
           return {repete: repeatingBills(state).length > 0, meses: scheduledBills(state, shiftMonth(atual(), 1), 12).map(m => ({month: m.month, total: m.total, items: m.items.map(linha)}))};
@@ -178,6 +192,12 @@ struct LinhaConta: Decodable, Identifiable, Hashable {
 struct MesContas: Decodable {
     var aPagar: [LinhaConta] = [], pagas: [LinhaConta] = [], previstas: [LinhaConta] = [], acumulando: [LinhaConta] = []
     var falta = 0, previsto = 0
+}
+
+/// O alcance da faixa de meses e os meses com conta atrasada.
+struct FaixaContas: Decodable {
+    var ini = "", fim = ""
+    var atrasados: [String] = []
 }
 
 struct MesAgendado: Decodable, Identifiable, Hashable {
