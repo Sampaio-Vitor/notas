@@ -157,6 +157,10 @@ struct TarefaSheet: View {
                     .focused($foco, equals: .detalhes)
                     .frame(minHeight: 150)
                     .font(.body)
+                    // O limite do servidor (app.js: maxlength), contado como lá: não deixa passar.
+                    .onChange(of: f.detalhes) { _, novo in
+                        if novo.utf16.count > DETAILS_MAX { f.detalhes = caber(novo, DETAILS_MAX) }
+                    }
                     .overlay(alignment: .topLeading) {
                         if f.detalhes.isEmpty {
                             Text("Contexto, links, anotações. Markdown: **negrito**, - lista, - [ ] caixa, [link](https://…)")
@@ -167,6 +171,12 @@ struct TarefaSheet: View {
                     }
             } header: {
                 cabecalhoDetalhes(botao: tem ? "Ver" : nil) { escrevendoDetalhes = false; foco = nil }
+            } footer: {
+                let sobra = DETAILS_MAX - f.detalhes.utf16.count
+                if sobra <= 2000 {
+                    Text(sobra > 0 ? "Cabem mais \(sobra.formatted(.number.locale(Locale(identifier: "pt_BR")))) caracteres." : "Os detalhes chegaram ao limite de tamanho.")
+                        .foregroundStyle(sobra > 0 ? Color.secundario : Color.atrasado)
+                }
             }
         } else if tem {
             Section {
