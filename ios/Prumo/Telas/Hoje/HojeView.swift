@@ -14,8 +14,6 @@ struct HojeView: View {
     @State private var arrasto: CGFloat = 0
     @State private var largura: CGFloat = 400
     @State private var vindoDe: Edge = .trailing
-    /// Durante um arraste: um dia da semana que a faixa mostra (as setas trocam de semana).
-    @State private var semanaDoArraste: String?
     private var estado: EstadoListas { .shared }
 
     private var mostrado: String {
@@ -40,17 +38,14 @@ struct HojeView: View {
                 .navigationDestination(isPresented: $calendario) { CalendarioView(inicio: data) }
                 .safeAreaInset(edge: .bottom) { rodape(data) }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // Arrastando uma tarefa: a semana aparece para soltar noutro dia (app.js).
+                    // Arrastando uma tarefa: hoje e os próximos 6 dias aparecem para soltar noutro dia.
                     if estado.arrastando != nil {
-                        FaixaSemana(selecionado: semanaDoArraste ?? data, marcado: data) { novo in
-                            withAnimation(.snappy) { semanaDoArraste = novo }
-                        }
-                        .padding(.horizontal, 8).padding(.bottom, 6)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        FaixaArraste()
+                            .padding(.horizontal, 8).padding(.bottom, 6)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
         }
-        .onChange(of: estado.arrastando) { _, id in if id == nil { semanaDoArraste = nil } }
         .folhasListas($folha)
         .onChange(of: rotas.aba) { _, aba in
             // A aba Hoje sempre volta para hoje.

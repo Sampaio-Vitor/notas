@@ -193,6 +193,7 @@ private struct SegurarTarefa: ViewModifier {
         } else {
             content
                 .contextMenu { MenuDaTarefa(t: t, prevista: prevista, temPassos: temPassos) }
+                .background { SondaArraste() }
                 .onDrag { EstadoListas.shared.arrastar(t.id) } preview: {
                     Text(t.text).padding(.horizontal, 14).padding(.vertical, 10)
                         .background(Color.grupo2, in: .capsule)

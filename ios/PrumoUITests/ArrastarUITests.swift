@@ -1,13 +1,12 @@
 import XCTest
 
 /// Com o servidor local de teste (porta 4330, vitor/teste, token MCP de teste): arrastar uma
-/// tarefa em Hoje mostra a semana no topo, e soltar no dia seguinte a leva para lá.
+/// tarefa em Hoje mostra hoje e os próximos 6 dias no topo; soltar no dia seguinte a leva para
+/// lá, e soltar fora de um dia só tira a faixa.
 /// Roda à mão no iPhone 17 Pro (a faixa só existe durante o arraste, então o ponto de soltar
 /// é uma posição fixa da tela): `xcodebuild test -scheme PrumoUI`.
 final class ArrastarUITests: XCTestCase {
     func testArrastarParaOutroDia() throws {
-        // No domingo, amanhã já é a semana seguinte, fora da faixa.
-        if Calendar.current.component(.weekday, from: Date()) == 1 { throw XCTSkip("Domingo") }
         let nome = "Arrastar \(Int(Date().timeIntervalSince1970) % 100000)"
         guard mcp("tarefa_criar", #"{"texto":"\#(nome)","quando":"hoje","secao":"Pessoal"}"#) != nil else {
             throw XCTSkip("Sem o servidor local de teste")
@@ -16,14 +15,14 @@ final class ArrastarUITests: XCTestCase {
         app.launchArguments = ["-servidor", "http://localhost:4330", "-entrar", "vitor:teste", "-abrir", "prumo://hoje"]
         app.launch()
         let linha = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", nome)).firstMatch
-        XCTAssertTrue(linha.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Pessoal"].waitForExistence(timeout: 15))
+        Self.trazerAoMeio(linha, app)
+        XCTAssertTrue(linha.exists)
 
-        // O dia seguinte na faixa da semana, que aparece no topo ao começar o arraste.
-        let amanha = Calendar.current.component(.weekday, from: Date().addingTimeInterval(86400)) // 1 = domingo
-        let coluna = Double((amanha + 5) % 7) // segunda = 0
-        let alvo = app.coordinate(withNormalizedOffset: CGVector(dx: 0.15 + coluna * 0.117, dy: 0.26))
+        // Amanhã é sempre a segunda coluna da faixa, que aparece no topo ao começar o arraste.
+        let alvo = Self.naFaixa(1, app)
         linha.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 1.2, thenDragTo: alvo, withVelocity: .slow, thenHoldForDuration: 1)
+            .press(forDuration: 0.6, thenDragTo: alvo, withVelocity: .default, thenHoldForDuration: 1)
 
         let saiu = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: linha)
         XCTAssertEqual(XCTWaiter.wait(for: [saiu], timeout: 5), .completed, "A tarefa continua em hoje")
@@ -31,6 +30,60 @@ final class ArrastarUITests: XCTestCase {
         sleep(3) // o envio ao servidor
         let dia = mcp("tarefas_dia", #"{"data":"\#(chave(Date().addingTimeInterval(86400)))"}"#) ?? ""
         XCTAssertTrue(dia.contains(nome), "O servidor não tem a tarefa amanhã")
+    }
+
+    /// Soltar no meio da lista, fora de um dia ou seção: nada muda e a faixa some.
+    func testSoltarForaTiraAFaixa() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-servidor", "http://localhost:4330", "-entrar", "vitor:teste", "-abrir", "prumo://hoje"]
+        app.launch()
+        let linha = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Comprar presente'")).firstMatch
+        guard linha.waitForExistence(timeout: 15) else { throw XCTSkip("Sem a tarefa de teste no servidor local") }
+        Self.trazerAoMeio(linha, app)
+        let amanha = app.buttons[Self.dataLonga(Date().addingTimeInterval(86400))]
+        XCTAssertFalse(amanha.exists, "A faixa já estava na tela")
+        linha.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)), withVelocity: .default, thenHoldForDuration: 0.5)
+        let sumiu = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: amanha)
+        XCTAssertEqual(XCTWaiter.wait(for: [sumiu], timeout: 3), .completed, "A faixa ficou na tela")
+        XCTAssertTrue(linha.exists, "A tarefa saiu de hoje")
+    }
+
+    /// Segurar sem mover abre o menu de contexto: a faixa não aparece (antes ela ficava presa).
+    func testSegurarNaoMostraAFaixa() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-servidor", "http://localhost:4330", "-entrar", "vitor:teste", "-abrir", "prumo://hoje"]
+        app.launch()
+        let linha = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Comprar presente'")).firstMatch
+        guard linha.waitForExistence(timeout: 15) else { throw XCTSkip("Sem a tarefa de teste no servidor local") }
+        Self.trazerAoMeio(linha, app)
+        linha.press(forDuration: 1.5)
+        XCTAssertTrue(app.buttons["Mover para data"].waitForExistence(timeout: 3), "O menu não abriu")
+        XCTAssertFalse(app.buttons[Self.dataLonga(Date().addingTimeInterval(86400))].exists, "A faixa apareceu com o menu")
+    }
+
+    /// Rola a lista até a linha ficar no meio da tela, longe do botão "Nova tarefa" e da barra de abas.
+    static func trazerAoMeio(_ linha: XCUIElement, _ app: XCUIApplication) {
+        for _ in 0..<12 where !linha.exists || linha.frame.midY > app.frame.height * 0.6 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        }
+    }
+
+    /// O meio da coluna `i` da faixa (0 = hoje): ela entra logo abaixo da barra de navegação,
+    /// com 7 colunas iguais na largura e 12 pt de margem de cada lado.
+    static func naFaixa(_ i: Int, _ app: XCUIApplication) -> XCUICoordinate {
+        let largura = app.frame.width
+        let x = 12 + (Double(i) + 0.5) * (largura - 24) / 7
+        let y = app.navigationBars.firstMatch.frame.maxY + 30
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    /// Como `dataLonga` do app ("Quinta, 10 de dezembro"), o rótulo de acessibilidade de cada dia.
+    static func dataLonga(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "pt_BR"); f.dateFormat = "EEEE, d 'de' MMMM"
+        let s = f.string(from: d).replacingOccurrences(of: "-feira", with: "")
+        return s.prefix(1).uppercased() + s.dropFirst()
     }
 
     private func chave(_ d: Date) -> String {

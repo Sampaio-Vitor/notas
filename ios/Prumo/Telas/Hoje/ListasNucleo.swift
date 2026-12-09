@@ -281,20 +281,21 @@ final class EstadoListas {
     /// A tarefa sendo arrastada agora: com ela, Hoje mostra a faixa da semana para soltar noutro dia.
     private(set) var arrastando: String?
 
-    /// Começa um arraste. O SwiftUI não avisa quando ele termina; o fornecedor do item é solto
-    /// quando o arraste acaba (soltou ou desistiu), e é aí que a faixa some.
+    /// A tarefa que levantou. O `onDrag` é chamado ao segurar, antes de saber se vira arraste ou
+    /// menu de contexto; a faixa só aparece quando o arraste começa de fato (`EspiaoArraste`).
+    @ObservationIgnored private var levantada: String?
     func arrastar(_ id: String) -> NSItemProvider {
-        withAnimation(.snappy) { arrastando = id }
-        let p = ProvedorArrasto(object: id as NSString)
-        p.fim = { [weak self] in
-            Task { @MainActor in
-                guard self?.arrastando == id else { return }
-                withAnimation(.snappy) { self?.arrastando = nil }
-            }
-        }
-        return p
+        levantada = id
+        return NSItemProvider(object: id as NSString)
     }
-    func soltou() { withAnimation(.snappy) { arrastando = nil } }
+    func comecou() {
+        guard let levantada else { return }
+        withAnimation(.snappy) { arrastando = levantada }
+    }
+    func soltou() {
+        levantada = nil
+        withAnimation(.snappy) { arrastando = nil }
+    }
 
     /// Feitas descem para o fim do grupo; a que acabou de mudar fica onde estava um instante.
     func afundada(_ id: String, feito: Bool) -> Bool { assentando.contains(id) ? !feito : feito }
@@ -312,10 +313,57 @@ final class EstadoListas {
     }
 }
 
-/// Item de um arraste que avisa quando o arraste acaba (ver `EstadoListas.arrastar`).
-nonisolated final class ProvedorArrasto: NSItemProvider, @unchecked Sendable {
-    nonisolated(unsafe) var fim: (() -> Void)?
-    deinit { fim?() }
+/// O SwiftUI do iOS não avisa quando um arraste começa de fato nem quando acaba (soltou num dia,
+/// soltou fora, desistiu). A lista é uma UICollectionView, e o delegado de arraste dela sabe: o
+/// espião fica no lugar dele, repassa tudo e avisa `EstadoListas` no começo e no fim.
+/// Segurar e abrir o menu de contexto não começa arraste, então a faixa nem aparece.
+final class EspiaoArraste: NSObject, UICollectionViewDragDelegate {
+    nonisolated(unsafe) weak var original: (any UICollectionViewDragDelegate)?
+
+    /// Põe o espião na lista que contém `view`, se ainda não estiver lá.
+    static func vigiar(_ view: UIView) {
+        var v: UIView? = view.superview
+        while let atual = v, !(atual is UICollectionView) { v = atual.superview }
+        guard let lista = v as? UICollectionView else { return }
+        guard let atual = lista.dragDelegate, !(atual is EspiaoArraste) else { return }
+        let espiao = EspiaoArraste()
+        espiao.original = atual
+        objc_setAssociatedObject(lista, &chave, espiao, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        lista.dragDelegate = espiao
+    }
+    nonisolated(unsafe) private static var chave = 0
+
+    nonisolated override func responds(to seletor: Selector!) -> Bool {
+        super.responds(to: seletor) || (original?.responds(to: seletor) ?? false)
+    }
+    nonisolated override func forwardingTarget(for seletor: Selector!) -> Any? {
+        original?.responds(to: seletor) == true ? original : nil
+    }
+
+    func collectionView(_ cv: UICollectionView, itemsForBeginning session: any UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+        original?.collectionView(cv, itemsForBeginning: session, at: indexPath) ?? []
+    }
+    func collectionView(_ cv: UICollectionView, dragSessionWillBegin session: any UIDragSession) {
+        original?.collectionView?(cv, dragSessionWillBegin: session)
+        EstadoListas.shared.comecou()
+    }
+    func collectionView(_ cv: UICollectionView, dragSessionDidEnd session: any UIDragSession) {
+        original?.collectionView?(cv, dragSessionDidEnd: session)
+        EstadoListas.shared.soltou()
+    }
+}
+
+/// Uma vista invisível numa linha da lista, só para pôr o `EspiaoArraste` na lista.
+struct SondaArraste: UIViewRepresentable {
+    func makeUIView(context: Context) -> Sonda { Sonda() }
+    func updateUIView(_ uiView: Sonda, context: Context) {}
+    final class Sonda: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { EspiaoArraste.vigiar(self) }
+        }
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+    }
 }
 
 // MARK: - Folhas
