@@ -1,0 +1,68 @@
+name: Nightly merge
+
+# Every midnight in São Paulo (03:00 UTC; Brazil has no daylight saving time), merge into main
+# what dev has and main lacks, then release it like a manual merge would:
+# - the push reaches Xcode Cloud through GitHub's webhook (TestFlight build when ios/ or
+#   public/model.js changed). The merge commit must not say [skip ci], or Xcode Cloud skips it;
+# - a push made with GITHUB_TOKEN starts no other workflow, so Deploy is started with
+#   workflow_dispatch, which GITHUB_TOKEN is allowed to do. Deploy runs the full CI first.
+# A conflict or a failing test stops before anything reaches main; GitHub emails the failure.
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge dev into main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      # No stored credentials: npm install scripts below must not be able to push.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for commits on dev that main lacks
+        id: pending
+        run: |
+          git fetch --no-tags origin dev
+          count=$(git rev-list --count HEAD..origin/dev)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "dev has $count commit(s) that main lacks." >> "$GITHUB_STEP_SUMMARY"
+      - name: Merge dev
+        if: steps.pending.outputs.count != '0'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git merge --no-ff origin/dev -m "Merge dev: release automático de $(TZ=America/Sao_Paulo date +%F)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.pending.outputs.count != '0'
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Test the merge before it reaches main
+        if: steps.pending.outputs.count != '0'
+        run: |
+          npm ci
+          npm run check
+          npm test
+      - name: Push to main and start Deploy
+        if: steps.pending.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+          gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "main is now $(git rev-parse --short HEAD); Deploy started." >> "$GITHUB_STEP_SUMMARY"
