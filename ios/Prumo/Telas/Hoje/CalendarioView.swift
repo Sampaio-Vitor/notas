@@ -40,6 +40,8 @@ struct CalendarioView: View {
         }
         .navigationTitle(proximos ? "Próximos dias" : titulo(d))
         .navigationSubtitle(proximos ? dataLonga(hoje) : subtitulo(d))
+        // Compacto: o título grande ficaria escondido atrás do seletor e da semana.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !proximos {
                 ToolbarItem(placement: .topBarTrailing) {

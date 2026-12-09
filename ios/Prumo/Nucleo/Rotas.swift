@@ -40,7 +40,8 @@ final class Rotas {
         let resto = partes.dropFirst().first
         switch primeira {
         case "ajustes": ajustesAberto = true
-        case "hoje": aba = .hoje; if let resto { destino = ("dia", resto) }
+        // Sem dia, volta para hoje e fecha o que estiver empilhado (Backlog, Calendário).
+        case "hoje": aba = .hoje; destino = ("dia", resto ?? "")
         case "agenda": aba = .hoje; destino = ("agenda", "")
         case "backlog": aba = .hoje; destino = ("backlog", "")
         case "notas": aba = .notas; if let resto { destino = ("nota", resto) }

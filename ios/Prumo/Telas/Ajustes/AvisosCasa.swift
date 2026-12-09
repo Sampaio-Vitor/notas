@@ -47,7 +47,8 @@ enum AvisosCasa {
         guard let c = URLComponents(string: caminho) else { return nil }
         let q = Dictionary((c.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         let aba = q["aba"] ?? "hoje"
-        let alvo = aba == "reunioes" ? "agenda" : aba
+        // As reuniões ficam no Hoje do app, mesmo com a Agenda ligada no PWA.
+        let alvo = aba == "reunioes" ? "hoje" : aba
         if let lista = q["lista"], !lista.isEmpty { return URL(string: "prumo://\(alvo)/\(lista)") }
         return URL(string: "prumo://\(alvo)")
     }

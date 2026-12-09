@@ -118,7 +118,7 @@ func diaDaOcorrencia(_ id: String) -> String? {
 extension Loja {
     fileprivate func prepararListas() { motor.rodar(JS_LISTAS) }
 
-    /// As tarefas de um dia (com as previstas das repetições), sem as reuniões quando a Agenda está ligada.
+    /// As tarefas de um dia (com as previstas das repetições e as reuniões).
     func listasDoDia(_ data: String) -> [LinhaDia] {
         prepararListas()
         return ler("hjLinhas(hjDoDia(\(js(data))))", [])

@@ -38,6 +38,9 @@ struct HojeView: View {
                 .transition(.asymmetric(insertion: .move(edge: vindoDe).combined(with: .opacity),
                                         removal: .move(edge: vindoDe == .trailing ? .leading : .trailing).combined(with: .opacity)))
                 .gesture(DeslizarDia(mudou: { arrasto = $0 }, terminou: soltar))
+                // Sem as setas no topo: com VoiceOver, o dia muda pelas ações.
+                .accessibilityAction(named: "Dia anterior") { mudar(-1) }
+                .accessibilityAction(named: "Próximo dia") { mudar(1) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { largura = $0 }
                 .navigationTitle(ehHoje ? "Hoje" : tituloDia(data, hoje: hoje))
                 .navigationSubtitle(subtitulo(data))
@@ -60,8 +63,8 @@ struct HojeView: View {
         }
         .folhasListas($folha)
         .onChange(of: rotas.aba) { _, aba in
-            // A aba Hoje sempre volta para hoje.
-            if aba == .hoje && rotas.destino?.tipo != "dia" { dia = nil }
+            // A aba Hoje volta para hoje; com o Backlog ou o Calendário aberto, fica como estava.
+            if aba == .hoje && pilha.isEmpty && rotas.destino?.tipo != "dia" { dia = nil }
         }
         .task(id: rotas.destino.map { "\($0.tipo):\($0.id)" }) { abrirDestino() }
         .sensoryFeedback(.selection, trigger: data)
@@ -164,7 +167,6 @@ struct HojeView: View {
         }
         let alvo = d.id == "amanha" || d.id == "amanhã" ? Datas.somar(loja.hoje, dias: 1) : d.id
         guard alvo.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { dia = nil; return }
-        rotas.aba = .hoje
         dia = alvo == loja.hoje ? nil : alvo
     }
 }

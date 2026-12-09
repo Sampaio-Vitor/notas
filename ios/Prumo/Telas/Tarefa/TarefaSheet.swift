@@ -335,7 +335,7 @@ struct TarefaSheet: View {
     @ViewBuilder private func quandoSecao(_ c: ContextoTarefa) -> some View {
         let opcoes: [(QuandoTarefa, String)] = (c.diaPassado.isEmpty ? [] : [(.dia, rotuloDiaPassado(c.diaPassado))])
             + [(.hoje, "Hoje"), (.outroDia, "Outro dia")]
-            + (c.backlogLigado || c.inicial.quando == .backlog ? [(.backlog, "Backlog")] : [])
+            + [(.backlog, "Backlog")]
         Section {
             Picker("Quando", selection: $f.quando) {
                 ForEach(opcoes, id: \.0) { Text($0.1).tag($0.0) }
