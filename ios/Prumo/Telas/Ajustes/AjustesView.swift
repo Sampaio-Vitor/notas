@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Ajustes (app.js: viewAjustes), numa folha aberta pelo avatar do Hoje: conta e servidor,
-/// seções, repetições, lembretes de reunião, backup e sair. As abas são fixas: Hoje, Notas,
+/// seções, repetições, todas as contas, lembretes de reunião, backup e sair. As abas são fixas: Hoje, Notas,
 /// Casa e Contas; o Backlog e o Calendário (com os próximos dias) abrem pelo topo do Hoje.
 struct AjustesView: View {
     @Environment(Loja.self) private var loja
@@ -28,6 +28,7 @@ struct AjustesView: View {
                 conta
                 secoes
                 repeticoes
+                cadastroContas
                 notificacoes
                 dados
                 rodape
@@ -44,7 +45,7 @@ struct AjustesView: View {
             .navigationDestination(for: PaginaAjustes.self) { pagina in
                 switch pagina {
                 case .repeticoes: RepeticoesView()
-                case .contas: ContasRecorrentesView()
+                case .contas: TodasContasView()
                 }
             }
         }
@@ -199,8 +200,18 @@ struct AjustesView: View {
             NavigationLink(value: PaginaAjustes.repeticoes) {
                 LabeledContent("Tarefas que se repetem", value: "\(n)")
             }
+        }
+        .listRowBackground(Color.grupo)
+    }
+
+    // MARK: - Contas
+
+    /// O cadastro das contas, que saiu da aba Contas: as que se repetem e as avulsas pendentes.
+    @ViewBuilder private var cadastroContas: some View {
+        let n = loja.lerNumero("billCatalog(state, \(js(String(loja.hoje.prefix(7))))).length")
+        Section("Contas") {
             NavigationLink(value: PaginaAjustes.contas) {
-                LabeledContent("Contas recorrentes", value: "\(loja.lerNumero("repeatingBills(state).length"))")
+                LabeledContent("Todas as contas", value: "\(n)")
             }
         }
         .listRowBackground(Color.grupo)

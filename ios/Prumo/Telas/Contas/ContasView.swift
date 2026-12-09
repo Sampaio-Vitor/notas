@@ -1,18 +1,16 @@
 import SwiftUI
 
-/// A aba Contas (app.js: viewContas, viewAgendadas, viewAllBills): o mês com o que falta pagar,
-/// os próximos 12 meses e todas as contas cadastradas.
+/// A aba Contas (app.js: viewContas, viewAgendadas): um mês com o que falta pagar, escolhido
+/// na faixa de meses, e a projeção dos próximos 12 meses. O cadastro inteiro fica em
+/// Ajustes → Todas as contas.
 struct ContasView: View {
     @Environment(Loja.self) private var loja
     @State private var segmento: Segmento = .mes
     @State private var mes = String(Datas.hoje().prefix(7))
-    @State private var busca = ""
-    @State private var filtro = "all"
-    @State private var abertos: Set<String> = []
     @State private var folha: FolhaConta?
     @State private var excluir: ExclusaoConta?
 
-    enum Segmento: String, CaseIterable { case mes, agendadas, todas }
+    enum Segmento: String, CaseIterable { case mes, agendadas }
 
     private var atual: String { String(loja.hoje.prefix(7)) }
 
@@ -23,11 +21,6 @@ struct ContasView: View {
                 .refreshable { await loja.sync() }
                 .navigationTitle(segmento == .mes ? nomeMes(mes, hoje: loja.hoje) : "Contas")
                 .toolbar { barra }
-                .toolbarTitleMenu {
-                    if segmento == .mes && mes != atual {
-                        Button("Este mês", systemImage: "calendar") { withAnimation { mes = atual } }
-                    }
-                }
                 .sheet(item: $folha) { f in
                     switch f {
                     case .nova(let m): ContaSheet(mes: m)
@@ -40,64 +33,65 @@ struct ContasView: View {
         .onChange(of: atual) { _, novo in mes = novo }
     }
 
-    @ViewBuilder private var lista: some View {
-        let base = List {
+    private var lista: some View {
+        List {
             FaixaStatus()
             Picker("Visão", selection: $segmento.animation()) {
-                Text("Neste mês").tag(Segmento.mes)
+                Text("Mês").tag(Segmento.mes)
                 Text("Agendadas").tag(Segmento.agendadas)
-                Text("Todas").tag(Segmento.todas)
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             switch segmento {
-            case .mes: neste
+            case .mes:
+                faixa
+                neste
             case .agendadas: agendadas
-            case .todas: todas
             }
         }
         .listSectionSpacing(.compact)
-        if segmento == .todas {
-            base.searchable(text: $busca, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar conta")
-        } else {
-            base
-        }
     }
 
     @ToolbarContentBuilder private var barra: some ToolbarContent {
-        if segmento == .mes {
+        if segmento == .mes && mes != atual {
             ToolbarItem(placement: .topBarLeading) {
-                Button { withAnimation { mes = Datas.somarMeses(mes, -1) } } label: {
-                    Label(nomeMes(Datas.somarMeses(mes, -1), hoje: loja.hoje), systemImage: "chevron.left").labelStyle(.titleAndIcon)
-                }
-                .accessibilityLabel("Mês anterior: \(nomeMes(Datas.somarMeses(mes, -1), hoje: loja.hoje))")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { withAnimation { mes = Datas.somarMeses(mes, 1) } } label: {
-                    HStack(spacing: 4) {
-                        Text(nomeMes(Datas.somarMeses(mes, 1), hoje: loja.hoje))
-                        Image(systemName: "chevron.right")
-                    }
-                }
-                .accessibilityLabel("Próximo mês: \(nomeMes(Datas.somarMeses(mes, 1), hoje: loja.hoje))")
+                Button("Este mês") { withAnimation { mes = atual } }
             }
         }
-        if segmento != .agendadas {
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        if segmento == .mes {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Adicionar conta", systemImage: "plus") { nova() }
             }
         }
     }
 
-    private func nova() { folha = .nova(segmento == .mes ? mes : atual) }
-    private func editar(_ b: LinhaConta, catalogo: Bool = false) { folha = .editar(b.id, catalogo) }
-    private func pedirExclusao(_ b: LinhaConta, catalogo: Bool = false) {
-        excluir = loja.contasTalvez("exclusao(\(js(b.id)), \(js(catalogo)))")
+    private func nova() { folha = .nova(mes) }
+    private func editar(_ b: LinhaConta) { folha = .editar(b.id, false) }
+    private func pedirExclusao(_ b: LinhaConta) {
+        excluir = loja.contasTalvez("exclusao(\(js(b.id)), false)")
     }
 
-    // MARK: - Neste mês
+    // MARK: - Faixa de meses
+
+    /// Da primeira conta até 12 meses à frente, sempre com o mês aberto e o de hoje.
+    private var faixa: some View {
+        let f: FaixaContas = loja.contasLer("faixa()", FaixaContas())
+        let fim = max(f.fim.isEmpty ? Datas.somarMeses(atual, 12) : f.fim, mes, atual)
+        var meses: [String] = []
+        var m = min(f.ini.isEmpty ? atual : f.ini, mes, atual)
+        while m <= fim && meses.count < 600 {
+            meses.append(m)
+            m = Datas.somarMeses(m, 1)
+        }
+        return FaixaMeses(meses: meses, atual: atual, atrasados: Set(f.atrasados), hoje: loja.hoje, selecionado: $mes.animation())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
+    }
+
+    // MARK: - Mês
 
     @ViewBuilder private var neste: some View {
         let d: MesContas = loja.contasLer("mes(\(js(mes)))", MesContas())
@@ -222,36 +216,39 @@ struct ContasView: View {
         } else {
             Section {
                 ForEach(d.meses) { m in
-                    DisclosureGroup(isExpanded: Binding(get: { abertos.contains(m.month) }, set: { v in
-                        if v { abertos.insert(m.month) } else { abertos.remove(m.month) }
-                    })) {
-                        ForEach(m.items) { i in
-                            HStack(alignment: .firstTextBaseline) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(i.text)
-                                    metaAgendada(i).font(.footnote)
+                    Button { abrir(m.month) } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(nomeMes(m.month, hoje: loja.hoje)).font(.body.weight(.semibold))
+                                    Spacer()
+                                    if !m.items.isEmpty { Text(dinheiro(m.total)).monospacedDigit() }
                                 }
-                                Spacer()
-                                Text(dinheiro(i.amount)).font(.subheadline).monospacedDigit()
+                                resumo(m).font(.footnote).lineLimit(2)
                             }
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.secundario.opacity(0.6))
+                                .accessibilityHidden(true)
                         }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(nomeMes(m.month, hoje: loja.hoje)).font(.body.weight(.semibold))
-                                Spacer()
-                                if !m.items.isEmpty { Text(dinheiro(m.total)).monospacedDigit() }
-                            }
-                            resumo(m).font(.footnote).lineLimit(2)
-                        }
+                        .foregroundStyle(.white)
+                        .contentShape(Rectangle())
                     }
-                    .tint(.amarelo)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Abre as contas do mês")
                 }
             } header: {
                 Text("Projeção a partir das contas que se repetem.").textCase(nil)
             } footer: {
-                Text("Toque num mês para ver as contas e os valores.")
+                Text("Toque num mês para abrir as contas dele.")
             }
+        }
+    }
+
+    private func abrir(_ m: String) {
+        withAnimation {
+            mes = m
+            segmento = .mes
         }
     }
 
@@ -264,71 +261,6 @@ struct ContasView: View {
         }
         return t
     }
-
-    private func metaAgendada(_ i: LinhaConta) -> Text {
-        var t = Text(i.due > 0 ? "Dia \(i.due)" : "Sem dia").foregroundStyle(Color.secundario)
-        if i.ritmo > 1 { t = Text("\(t)\(Text(" · ").foregroundStyle(Color.secundario))\(Text(i.ritmoTexto).italic().foregroundStyle(Color.amarelo))") }
-        if !i.calculo.isEmpty { t = Text("\(t)\(Text(" · \(i.calculo)").foregroundStyle(Color.secundario))") }
-        return t
-    }
-
-    // MARK: - Todas
-
-    @ViewBuilder private var todas: some View {
-        let l: [LinhaConta] = loja.contasLer("todas(\(js(busca)), \(js(filtro)))", [])
-        Picker("Filtrar contas", selection: $filtro) {
-            Text("Todas").tag("all")
-            Text("Recorrentes").tag("recurring")
-            Text("Avulsas").tag("single")
-        }
-        .pickerStyle(.segmented)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
-        if l.isEmpty {
-            let filtrando = !busca.isEmpty || filtro != "all"
-            Section {
-                VStack(spacing: 14) {
-                    Text(filtrando ? "Nenhuma conta encontrada." : "Nenhuma conta cadastrada.").foregroundStyle(Color.secundario)
-                    if !filtrando {
-                        Button("Adicionar conta") { nova() }
-                            .buttonStyle(.glassProminent).tint(.amarelo).foregroundStyle(.black)
-                    }
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 28)
-            }
-            .listRowBackground(Color.clear)
-        } else {
-            Section {
-                ForEach(l) { b in
-                    Button { editar(b, catalogo: true) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(b.text).foregroundStyle(.white)
-                                Text(b.regra).font(.footnote).foregroundStyle(Color.secundario)
-                                Text(b.quando).font(.footnote).foregroundStyle(Color.amarelo)
-                                if !b.cartao.isEmpty { Text(b.cartao).font(.footnote).foregroundStyle(Color.secundario) }
-                            }
-                            Spacer()
-                            Text(dinheiro(b.amount)).font(.subheadline).monospacedDigit().foregroundStyle(.white)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
-                        Button("Excluir", systemImage: "trash") { pedirExclusao(b, catalogo: true) }.tint(.red)
-                        Button("Editar", systemImage: "pencil") { editar(b, catalogo: true) }.tint(.gray)
-                    }
-                    .contextMenu {
-                        Button("Editar…", systemImage: "pencil") { editar(b, catalogo: true) }
-                        Divider()
-                        Button("Excluir…", systemImage: "trash", role: .destructive) { pedirExclusao(b, catalogo: true) }
-                    }
-                }
-            } header: {
-                Text("\(plural(l.count, "conta", "contas")) · sem limite de data").textCase(nil)
-            }
-        }
-    }
 }
 
 /// Qual folha está aberta.
@@ -340,6 +272,83 @@ enum FolhaConta: Identifiable, Hashable {
         case .nova(let m): "nova-\(m)"
         case .editar(let i, let c): "\(c ? "c" : "m")-\(i)"
         }
+    }
+}
+
+/// A faixa de meses: rola de lado, um toque abre o mês. O aberto fica amarelo, o de hoje tem
+/// contorno amarelo e um ponto vermelho marca o mês que ficou com conta atrasada. O ano aparece
+/// no começo e antes de cada janeiro.
+struct FaixaMeses: View {
+    var meses: [String]
+    var atual: String
+    var atrasados: Set<String>
+    var hoje: String
+    @Binding var selecionado: String
+
+    var body: some View {
+        ScrollViewReader { rolagem in
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(Array(meses.enumerated()), id: \.element) { i, m in
+                        if i == 0 || Datas.mes(m) == 1 {
+                            Text(Datas.ano(m))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.secundario)
+                                .padding(.leading, i == 0 ? 0 : 6)
+                                .accessibilityHidden(true)
+                        }
+                        Button { selecionado = m } label: {
+                            ChipMes(mes: m, aberto: m == selecionado, atual: m == atual, atrasado: atrasados.contains(m))
+                        }
+                        .buttonStyle(.plain)
+                        .id(m)
+                        .accessibilityLabel(nomeMes(m, hoje: hoje))
+                        .accessibilityValue([m == atual ? "mês atual" : "", atrasados.contains(m) ? "conta atrasada" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+                        .accessibilityAddTraits(m == selecionado ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            // A linha da lista corta na borda do cartão: as pontas esmaecem para o corte não
+            // parecer erro, e a margem deixa o primeiro e o último mês inteiros no fim da rolagem.
+            .contentMargins(.horizontal, 12, for: .scrollContent)
+            .mask {
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.05),
+                                       .init(color: .black, location: 0.95), .init(color: .clear, location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
+            }
+            .scrollIndicators(.hidden)
+            .sensoryFeedback(.selection, trigger: selecionado)
+            .onAppear { rolagem.scrollTo(selecionado, anchor: .center) }
+            .onChange(of: selecionado) { _, novo in
+                withAnimation { rolagem.scrollTo(novo, anchor: .center) }
+            }
+        }
+    }
+}
+
+private struct ChipMes: View {
+    var mes: String
+    var aberto: Bool
+    var atual: Bool
+    var atrasado: Bool
+
+    var body: some View {
+        Text(cap(String(MESES[Datas.mes(mes) - 1].prefix(3))))
+            .font(.subheadline.weight(aberto ? .semibold : .regular))
+            .foregroundStyle(aberto ? Color.black : atual ? Color.amarelo : Color.white)
+            .frame(minWidth: 26, minHeight: 36)
+            .padding(.horizontal, 14)
+            .background(Capsule().fill(aberto ? Color.amarelo : Color.grupo))
+            .overlay(Capsule().strokeBorder(Color.amarelo.opacity(atual && !aberto ? 0.6 : 0), lineWidth: 1.5))
+            .overlay(alignment: .topTrailing) {
+                if atrasado {
+                    Circle().fill(Color.atrasado)
+                        .frame(width: 7, height: 7)
+                        .padding(.top, 4).padding(.trailing, 6)
+                }
+            }
+            .contentShape(Capsule())
     }
 }
 
