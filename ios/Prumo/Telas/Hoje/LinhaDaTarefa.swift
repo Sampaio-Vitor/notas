@@ -35,6 +35,9 @@ struct LinhaDaTarefa: View {
     var backlog = false
     @Environment(Loja.self) private var loja
     @Environment(\.abrirFolhaListas) private var abrir
+    @Environment(\.selecionarNoBacklog) private var selecionar
+    /// No Backlog: o toque que termina um segurar não abre a ficha.
+    @State private var segurou = false
     private var estado: EstadoListas { .shared }
 
     var body: some View {
@@ -48,6 +51,7 @@ struct LinhaDaTarefa: View {
             }
             .padding(.leading, -6)
             Button {
+                if segurou { segurou = false; return }
                 acoes.gravarSePrevista(t.id)
                 abrir(.editar(t.id))
             } label: {
@@ -83,17 +87,13 @@ struct LinhaDaTarefa: View {
             }
         }
         .padding(.vertical, -2)
-        .contextMenu { MenuDaTarefa(t: t, prevista: linha.v, temPassos: n > 0) }
+        .modifier(SegurarTarefa(t: t, prevista: linha.v, temPassos: n > 0, selecionar: backlog ? selecionar.map { s in { segurou = true; s(t.id); Task { try? await Task.sleep(for: .seconds(1)); segurou = false } } } : nil))
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if backlog {
                 Button { acoes.moverParaHoje([t.id]) } label: { Label("Hoje", systemImage: "sun.max") }
                     .tint(.amarelo)
                 Button(role: .destructive) { acoes.excluir([t.id]) } label: { Label("Excluir", systemImage: "trash") }
             }
-        }
-        .onDrag { EstadoListas.shared.arrastar(t.id) } preview: {
-            Text(t.text).padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Color.grupo2, in: .capsule)
         }
     }
 
@@ -177,6 +177,30 @@ struct NovoPasso: View {
 }
 
 /// O menu ao segurar uma tarefa (app.js: taskMenu e occurrenceMenu).
+/// Segurar uma tarefa: no Backlog entra direto na seleção com ela, como no PWA (app.js:
+/// pointerdown de 450 ms); nas outras listas abre o menu e permite arrastar.
+private struct SegurarTarefa: ViewModifier {
+    var t: Tarefa
+    var prevista: Bool
+    var temPassos: Bool
+    var selecionar: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let selecionar {
+            // Simultâneo: os botões da linha não deixam um gesto comum chegar ao fim.
+            content
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in selecionar() })
+        } else {
+            content
+                .contextMenu { MenuDaTarefa(t: t, prevista: prevista, temPassos: temPassos) }
+                .onDrag { EstadoListas.shared.arrastar(t.id) } preview: {
+                    Text(t.text).padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(Color.grupo2, in: .capsule)
+                }
+        }
+    }
+}
+
 struct MenuDaTarefa: View {
     var t: Tarefa
     var prevista: Bool

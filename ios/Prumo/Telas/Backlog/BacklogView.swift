@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// O Backlog (app.js: viewBacklog): "Ficaram para trás" no topo, as agendadas e as tarefas sem
-/// dia por seção. Deslizar uma para a esquerda a leva para hoje; Selecionar (ou "Selecionar" no
-/// menu ao segurar) escolhe várias para "Mover N para hoje".
+/// dia por seção. Deslizar uma para a esquerda a leva para hoje; Selecionar (ou segurar uma
+/// tarefa, que já entra selecionada) escolhe várias para "Mover N para hoje".
 struct BacklogView: View {
     @Environment(Loja.self) private var loja
     @State private var folha: FolhaListas?
@@ -21,7 +21,7 @@ struct BacklogView: View {
                 if !atrasadas.isEmpty {
                     Section {
                         ForEach(atrasadas) { l in
-                            if selecionando { LinhaSelecao(t: l.t, atraso: diaCurto(l.t.date)) }
+                            if selecionando { LinhaSelecao(linha: l, atraso: diaCurto(l.t.date)) }
                             else { LinhasDaTarefa(linha: l, atraso: diaCurto(l.t.date), backlog: true) }
                         }
                     } header: {
@@ -91,7 +91,7 @@ struct BacklogView: View {
             let lista = tarefas.filter { $0.t.section == s.id }
             if !lista.isEmpty {
                 Section {
-                    ForEach(lista) { l in LinhaSelecao(t: l.t) }
+                    ForEach(lista) { l in LinhaSelecao(linha: l) }
                 } header: {
                     Cabecalho(titulo: s.name, contagem: "\(lista.count)", cor: corDaSecao(s.id, em: secoes))
                 }
@@ -100,7 +100,7 @@ struct BacklogView: View {
         let orfas = tarefas.filter { !ids.contains($0.t.section) }
         if !orfas.isEmpty {
             Section {
-                ForEach(orfas) { l in LinhaSelecao(t: l.t) }
+                ForEach(orfas) { l in LinhaSelecao(linha: l) }
             } header: { Cabecalho(titulo: "Sem seção", contagem: "\(orfas.count)") }
         }
     }
@@ -108,12 +108,18 @@ struct BacklogView: View {
 
 /// Uma tarefa no modo de seleção.
 private struct LinhaSelecao: View {
-    var t: Tarefa
+    var linha: LinhaDia
     var atraso = ""
     var body: some View {
+        let t = linha.t, n = linha.p.count, k = linha.feitos
         HStack {
             Text(t.text).frame(maxWidth: .infinity, alignment: .leading)
             if !atraso.isEmpty { Text(atraso).font(.subheadline).foregroundStyle(Color.atrasado) }
+            // Os passos, como fora da seleção (app.js: taskRow mostra k/n também selecionando).
+            if n > 0 {
+                Text("\(k)/\(n)").font(.subheadline).monospacedDigit()
+                    .foregroundStyle(k == n ? Color.amarelo : Color.secundario)
+            }
         }
         .tag(t.id)
     }
