@@ -13,6 +13,8 @@ services:
       # Agentes no /mcp: id:token (só a lista de compras) ou id:token:pessoa (também as tarefas,
       # as contas e as notas dessa pessoa), separados por vírgula.
       MCP_TOKENS: ${MCP_TOKENS:-}
+      # Só os agentes indicados podem marcar compras em nome da pessoa vinculada ao token.
+      MCP_SHOPPING_BUYERS: ${MCP_SHOPPING_BUYERS:-}
       # Como cada agente aparece no app (opcional): id:Nome, separados por vírgula.
       MCP_AGENT_NAMES: ${MCP_AGENT_NAMES:-}
       # Faturas de cartão do app de finanças, pela rede notas-financas (vazio = desligado).

@@ -135,6 +135,82 @@ test('MCP: só compras, com token, sem duplicar, avisando os aparelhos', async (
   }
 });
 
+test('MCP: compras confirmadas vão ao carrinho da casa uma vez, só pelo agente habilitado', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'notas-mcp-'));
+  const buyer = 'agente-de-teste-com-pessoa', other = 'outro-agente-com-a-mesma-pessoa';
+  const env = {APP_USERS: 'ana:Ana:senha-da-ana,bia:Bia:senha-da-bia',
+    MCP_TOKENS: `lia:${TOKEN},robo:${buyer}:ana,outro:${other}:ana`, MCP_SHOPPING_BUYERS: 'lia, robo'};
+  let proc;
+  try {
+    proc = await launch(dir, env);
+    const rpc = async (token, method, params) => (await fetch(proc.url + '/mcp', {method: 'POST',
+      headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+      body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params})})).json();
+    const call = async (name, args, token = buyer) => (await rpc(token, 'tools/call', {name, arguments: args})).result;
+    const list = async (token = buyer) => (await call('compras_listar', {}, token)).structuredContent.itens;
+    const mark = 'compras_marcar_comprados';
+    const hasTool = async token => (await rpc(token, 'tools/list', {})).result.tools.some(t => t.name === mark);
+    assert.equal(await hasTool(buyer), true);
+    await call('compras_adicionar', {itens: ['Café', 'Chá', 'Papel', 'Sabão', 'Sal', 'Arroz'], por: 'bia'});
+    for (const token of [other, TOKEN]) { // Mesmo espaço sem permissão, ou agente sem espaço.
+      assert.equal(await hasTool(token), false);
+      assert.equal((await list(token))[0].referencia, undefined);
+      assert.equal((await rpc(token, 'tools/call', {name: mark, arguments: {itens: []}})).error.code, -32602);
+    }
+    const [cafe, cha, papel, sabao, sal] = (await list()).map(({nome, referencia}) => ({nome, referencia}));
+    for (const args of [{itens: []}, {itens: [cafe, null]}, {itens: ['Café']}, {itens: [cafe], por: 'bia'},
+      {itens: [{...cafe, comprado_por: 'bia'}]}, {itens: Array(51).fill(cafe)}]) {
+      assert.equal((await call(mark, args)).isError, true);
+    }
+    assert.ok((await list()).every(i => !i.carrinho), 'nenhum lote inválido marca parcialmente');
+
+    const login = await fetch(proc.url + '/api/login', {method: 'POST', body: JSON.stringify({user: 'bia', password: 'senha-da-bia'})});
+    const headers = {cookie: login.headers.get('set-cookie').split(';')[0]};
+    const app = async (id, patch) => {
+      const res = await fetch(proc.url + '/api/operations', {method: 'POST', headers,
+        body: JSON.stringify({opId: `app-${id}`, collection: 'shopping', id, patch})});
+      assert.equal(res.status, 200);
+    };
+    const before = Date.now() - 60000;
+    await app('i-cha', {done: true, bought: before});
+    await app('i-papel', {text: 'Papel vegetal'}); // O id antigo continua o mesmo.
+    await call('compras_remover', {itens: ['Sabão', 'Sal']});
+    await call('compras_adicionar', {itens: ['Sal'], por: 'bia'});
+
+    const stream = (await fetch(proc.url + '/api/events', {headers, signal: AbortSignal.timeout(5000)})).body.getReader();
+    await stream.read();
+    const args = {itens: [{...cafe, nome: 'CAFE'}, cafe, cha, papel, sabao, sal]};
+    const r = await call(mark, args);
+    assert.deepEqual(r.structuredContent, {marcados: ['Café'], ja_marcados: ['Chá'], desatualizados: ['Papel', 'Sabão', 'Sal']});
+    assert.match(new TextDecoder().decode((await stream.read()).value), /changed/);
+    await stream.cancel();
+    const state = async () => (await (await fetch(proc.url + '/api/state', {headers})).json()).shopping;
+    const items = await state();
+    assert.equal(items['i-cafe'].by, 'bia');
+    assert.equal(items['i-cafe'].boughtBy, 'ana');
+    assert.ok(items['i-cafe'].done && items['i-cafe'].listed && items['i-cafe'].bought > before);
+    assert.equal(items['i-cha'].boughtBy, 'bia');
+    assert.equal(items['i-cha'].bought, before);
+    assert.equal(items['i-sabao'].listed, false);
+    assert.ok(['i-papel', 'i-sal', 'i-arroz'].every(id => !items[id].done));
+    assert.deepEqual((await call(mark, {itens: [{...sal, referencia: cafe.referencia}]})).structuredContent.desatualizados, ['Sal']);
+
+    await stop(proc.child);
+    proc = await launch(dir, env);
+    assert.deepEqual((await call(mark, args)).structuredContent.ja_marcados, ['Café', 'Chá']);
+    assert.deepEqual(await state(), items, 'repetir após reiniciar preserva as datas e pessoas');
+    const current = (await list()).find(i => i.nome === 'Papel vegetal');
+    assert.equal((await list()).find(i => i.nome === 'Café').comprado_por, 'Ana');
+    assert.deepEqual((await call(mark, {itens: [{nome: current.nome, referencia: current.referencia}, sal]})).structuredContent.marcados, ['Papel vegetal']);
+    const backup = await (await fetch(proc.url + '/api/export', {headers})).json();
+    const ops = backup.operations.map(o => JSON.parse(o.value)).filter(o => o.agent && o.patch.done === true);
+    assert.deepEqual(ops.map(o => [o.space, o.agent, o.user, o.id]), [['casa', 'robo', 'ana', 'i-cafe'], ['casa', 'robo', 'ana', 'i-papel']]);
+  } finally {
+    if (proc?.child.exitCode === null) await stop(proc.child);
+    await rm(dir, {recursive: true, force: true});
+  }
+});
+
 test('MCP: desligado sem MCP_TOKENS e token curto não sobe', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'notas-mcp-'));
   let proc;

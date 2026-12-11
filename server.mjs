@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync, readFileSync, existsSync} from 'node:fs';
 import {resolve, dirname, extname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {randomBytes, randomUUID, createHmac, timingSafeEqual} from 'node:crypto';
+import {randomBytes, randomUUID, createHash, createHmac, timingSafeEqual} from 'node:crypto';
 import {generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse} from '@simplewebauthn/server';
 import {initialState, apply, SHARED_COLLECTIONS, rollover, migrate, normalize, itemKey, itemId, listed, billOpsConflict, cardBillOps, own, shiftDay, memoPurgeOps, memoTickOnly} from './public/model.js';
 import {SPACE_TOOLS, SPACE_TOOL_NAMES, spaceTool} from './mcp-espaco.mjs';
@@ -377,6 +377,7 @@ function stampBought(patch, user) {
 // Each token is sent as "Authorization: Bearer <token>". A last field shaped like an id that
 // names nobody is a mistyped space (robo:<token>:vitro), not the end of the token: it stops
 // the server instead of silently becoming part of a token that reaches only the shopping list.
+const shoppingBuyers = new Set((process.env.MCP_SHOPPING_BUYERS || '').split(',').map(id => id.trim()));
 const agents = (process.env.MCP_TOKENS || '').split(',').filter(e => e.trim()).map(entry => {
   const [id, ...rest] = entry.trim().split(':');
   if (rest.length >= 2 && /^[a-z0-9-]+$/.test(rest.at(-1)) && !userById(rest.at(-1))) {
@@ -385,7 +386,7 @@ const agents = (process.env.MCP_TOKENS || '').split(',').filter(e => e.trim()).m
   const space = rest.length >= 2 && userById(rest.at(-1)) ? rest.pop() : undefined;
   const token = rest.join(':');
   if (!/^[a-z0-9-]+$/.test(id || '') || token.length < 24) throw Error(`MCP_TOKENS inválido em "${id}". Use id:token ou id:token:espaço, com token de 24 caracteres ou mais.`);
-  return {id, token, space};
+  return {id, token, space, canMarkPurchases: !!space && shoppingBuyers.has(id)};
 });
 for (const a of agents.filter(a => a.space)) console.log(`mcp: ${a.id} alcança tarefas, contas e notas de ${a.space}`);
 // How an agent is called in the app, where a note says who wrote it: MCP_AGENT_NAMES="robo:Robô".
@@ -418,12 +419,26 @@ const MCP_TOOLS = [
     inputSchema: {type: 'object', properties: {texto: {type: 'string', minLength: 1, maxLength: 200}}, required: ['texto']}, annotations: {readOnlyHint: true}},
 ];
 const MCP_INSTRUCTIONS = 'Lista de compras compartilhada da casa, a mesma do app Notas. Acentos e maiúsculas não importam nos nomes.';
+const MARK_PURCHASES = {
+  name: 'compras_marcar_comprados', title: 'Marcar itens comprados na lista da casa',
+  description: 'Só depois da compra confirmada, marque os itens comprados no app, em nome da pessoa do token. Copie nome e referencia de compras_listar antes da compra. Uma cotação, uma autorização ou um carrinho de loja não confirmam a compra. Itens que mudaram ou saíram da lista voltam em desatualizados. Repetir preserva a marcação anterior.',
+  inputSchema: {type: 'object', required: ['itens'], additionalProperties: false, properties: {
+    itens: {type: 'array', minItems: 1, maxItems: 50, items: {type: 'object', required: ['nome', 'referencia'], additionalProperties: false,
+      properties: {nome: {type: 'string', minLength: 1, maxLength: 200}, referencia: {type: 'string', pattern: '^[a-f0-9]{24}$'}}}},
+  }},
+  annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: true},
+};
+const buyerTools = [...MCP_TOOLS, MARK_PURCHASES];
 const SPACE_INSTRUCTIONS = ' Com este token, também as tarefas, as contas e as notas de uma pessoa. Nota é texto livre em Markdown (aba Notas): o que não é tarefa, conta nem item de lista. Uma tarefa pode ter detalhes, também em Markdown, para o contexto dela (tarefa_ler), e passos: o checklist do que fazer, que agentes criam, marcam e tiram pelo tarefa_criar e tarefa_editar.';
 
 const personName = id => userById(id)?.name || id || '';
 const isoTime = ms => ms ? new Date(ms).toISOString() : null;
-const shoppingList = () => listed(spaces.get(SHARED)).sort((a, b) => (a.added || 0) - (b.added || 0))
+// A rename keeps the original id. Removing and adding the same product reuses it.
+// Bind a purchase to the entry seen before checkout, independent of its current check mark.
+const shoppingRef = i => createHash('sha256').update(JSON.stringify([i.id, i.text, i.added, i.by])).digest('hex').slice(0, 24);
+const shoppingList = (withRefs = false) => listed(spaces.get(SHARED)).sort((a, b) => (a.added || 0) - (b.added || 0))
   .map(i => ({nome: i.text, por: personName(i.by), carrinho: !!i.done,
+    ...(withRefs ? {referencia: shoppingRef(i)} : {}),
     ...(i.done ? {comprado_em: isoTime(i.bought), comprado_por: i.boughtBy ? personName(i.boughtBy) : null} : {})}));
 function itemsFrom(args) {
   const items = args.itens;
@@ -439,7 +454,30 @@ function callTool(agent, name, args = {}) {
   const shopping = spaces.get(SHARED).shopping;
   const current = id => (shopping[id] && !shopping[id].deleted && shopping[id].listed !== false) ? shopping[id] : null;
   const op = (id, patch) => ({opId: `mcp-${randomUUID()}`, collection: 'shopping', id, patch});
-  if (name === 'compras_listar') return {itens: shoppingList()};
+  if (name === 'compras_listar') return {itens: shoppingList(agent.canMarkPurchases)};
+  if (name === MARK_PURCHASES.name && agent.canMarkPurchases) {
+    const items = args.itens;
+    if (Object.keys(args).length !== 1 || !Array.isArray(items) || !items.length || items.length > 50 ||
+        !items.every(i => i && Object.keys(i).length === 2 && typeof i.nome === 'string' && i.nome.trim() && i.nome.length <= 200 &&
+          typeof i.referencia === 'string' && /^[a-f0-9]{24}$/.test(i.referencia))) {
+      throw Error('Envie em itens de 1 a 50 pares de nome e referencia de compras_listar.');
+    }
+    const entries = new Map(listed(spaces.get(SHARED)).map(i => [shoppingRef(i), i]));
+    const marked = [], already = [], stale = [], ops = [], seen = new Set();
+    for (const {nome, referencia} of items) {
+      const item = entries.get(referencia);
+      if (!item || itemKey(item.text) !== itemKey(nome)) { stale.push(nome); continue; }
+      if (seen.has(referencia)) continue;
+      seen.add(referencia);
+      if (item.done) { already.push(item.text); continue; }
+      const patch = {done: true};
+      stampBought(patch, agent.space);
+      ops.push(op(item.id, patch));
+      marked.push(item.text);
+    }
+    commitFromAgent(ops, SHARED, {user: agent.space, agent: agent.id});
+    return {marcados: marked, ja_marcados: already, desatualizados: stale};
+  }
   if (name === 'compras_sugerir') {
     const prefix = itemKey(typeof args.texto === 'string' ? args.texto : '');
     if (!prefix || prefix.length > 200) throw Error('texto deve ter de 1 a 200 caracteres');
@@ -514,10 +552,11 @@ function mcpResponse(agent, message) {
     return ok({protocolVersion: MCP_VERSIONS.includes(asked) ? asked : MCP_VERSIONS[0], capabilities: {tools: {}}, serverInfo: {name: 'notas', version: '0.1.0'}, instructions: MCP_INSTRUCTIONS + (agent.space ? SPACE_INSTRUCTIONS : '')});
   }
   if (method === 'ping') return ok({});
-  if (method === 'tools/list') return ok({tools: agent.space ? [...MCP_TOOLS, ...SPACE_TOOLS] : MCP_TOOLS});
+  const shoppingTools = agent.canMarkPurchases ? buyerTools : MCP_TOOLS;
+  if (method === 'tools/list') return ok({tools: agent.space ? [...shoppingTools, ...SPACE_TOOLS] : shoppingTools});
   if (method === 'tools/call') {
     const inSpace = agent.space && SPACE_TOOL_NAMES.has(params.name);
-    if (!inSpace && !MCP_TOOLS.some(t => t.name === params.name)) return fail(-32602, `Tool desconhecida: ${params.name}`);
+    if (!inSpace && !shoppingTools.some(t => t.name === params.name)) return fail(-32602, `Tool desconhecida: ${params.name}`);
     try {
       const result = inSpace ? callSpaceTool(agent, params.name, params.arguments || {}) : callTool(agent, params.name, params.arguments || {});
       return ok({content: [{type: 'text', text: JSON.stringify(result)}], structuredContent: result, isError: false});
