@@ -6,7 +6,8 @@ enum FiltroCasa: String { case all, mine, others }
 /// Uma lista de afazeres da Casa (app.js: pageCasa, choreListBody).
 struct ListaView: View {
     var id: String
-    @Binding var filtro: FiltroCasa
+    @State private var filtro: FiltroCasa = .all
+    @State private var paraLimpar: [String] = []
     @Environment(Loja.self) private var loja
     @Environment(\.dismiss) private var voltar
     @State private var entrada = ""
@@ -18,7 +19,7 @@ struct ListaView: View {
 
     private struct Grupo: Decodable, Hashable { var title: String; var rows: [Afazer] }
     private struct Corpo: Decodable {
-        var groups: [Grupo] = [], done: [Afazer] = [], doneIds: [String] = [], empty = true, count = 0
+        var groups: [Grupo] = [], done: [Afazer] = [], empty = true, count = 0, total = 0
     }
 
     var body: some View {
@@ -64,13 +65,26 @@ struct ListaView: View {
                         HStack {
                             Text("Feitas").font(.headline).foregroundStyle(.white).textCase(nil)
                             Spacer()
-                            Button("Limpar") { loja.excluirAfazeres(corpo.doneIds) }
-                                .font(.subheadline).foregroundStyle(Color.amarelo).textCase(nil)
+                            Button("Limpar \(corpo.done.count)", role: .destructive) {
+                                paraLimpar = corpo.done.map(\.id)
+                            }
+                            .font(.subheadline).foregroundStyle(Color.atrasado).textCase(nil)
+                            .confirmationDialog("Excluir \(plural(paraLimpar.count, "afazer concluído", "afazeres concluídos")) para todos?",
+                                isPresented: Binding(get: { !paraLimpar.isEmpty }, set: { if !$0 { paraLimpar = [] } }),
+                                titleVisibility: .visible, presenting: paraLimpar) { ids in
+                                Button("Excluir \(ids.count)", role: .destructive) {
+                                    loja.limparConcluidos(ids, lista: id, filtro: filtro)
+                                }
+                            }
                         }
                     }
                 }
                 if corpo.empty {
-                    Vazio(texto: filtro == .all ? "Nada nesta lista." : "Nada com este filtro.")
+                    if filtro == .all || corpo.total == 0 {
+                        Vazio(texto: "Nada nesta lista.")
+                    } else {
+                        Button("Mostrar \(plural(corpo.total, "afazer", "afazeres")) da lista") { filtro = .all }
+                    }
                 }
             }
         }
@@ -137,7 +151,7 @@ struct ListaView: View {
     }
 
     private func linha(_ c: Afazer, mostrarHoje: Bool) -> some View {
-        AfazerLinha(afazer: c, mostrarHoje: mostrarHoje, assentando: assentando.ids.contains(c.id)) {
+        AfazerLinha(afazer: c, mostrarHoje: mostrarHoje) {
             alternar(c.id)
         } editar: { editando = c.id }
     }
@@ -171,7 +185,8 @@ struct AfazerLinha: View {
     var afazer: Afazer
     var mostrarLista = false
     var mostrarHoje = true
-    var assentando = false
+    var permiteDeslizar = true
+    @Environment(\.dynamicTypeSize) private var tamanho
     var alternar: () -> Void
     var editar: () -> Void
     @Environment(Loja.self) private var loja
@@ -179,7 +194,8 @@ struct AfazerLinha: View {
     var body: some View {
         let c = afazer
         let feito = c.done
-        HStack(spacing: 6) {
+        let mostraDia = !c.date.isEmpty && !feito && (mostrarHoje || c.date != loja.hoje || !c.cycle.isEmpty)
+        HStack(alignment: tamanho.isAccessibilitySize ? .top : .center, spacing: 6) {
             MarcaQuem(feito: c.done, cor: loja.corDaPessoa(c.by), rotulo: "\(c.done ? "Desmarcar" : "Concluir") \(c.text)", acao: alternar)
             Button(action: editar) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -189,22 +205,27 @@ struct AfazerLinha: View {
                     if !sub.isEmpty {
                         Text(sub).font(.footnote).foregroundStyle(Color.secundario)
                     }
+                    if tamanho.isAccessibilitySize && mostraDia { chipDia }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !c.date.isEmpty && !c.done && (mostrarHoje || c.date != loja.hoje) { chipDia }
+            if !tamanho.isAccessibilitySize && mostraDia { chipDia }
             DiscoQuem(quem: c.who)
         }
         .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 14))
         .listRowBackground(Color.grupo)
         .swipeActions(edge: .leading) {
-            Button(c.done ? "Desmarcar" : "Concluir", systemImage: c.done ? "arrow.uturn.backward" : "checkmark", action: alternar)
-                .tint(.amarelo)
+            if permiteDeslizar {
+                Button(c.done ? "Desmarcar" : "Concluir", systemImage: c.done ? "arrow.uturn.backward" : "checkmark", action: alternar)
+                    .tint(.amarelo)
+            }
         }
         .swipeActions(edge: .trailing) {
-            Button("Excluir", systemImage: "trash", role: .destructive) { loja.excluirAfazeres([c.id]) }
+            if permiteDeslizar {
+                Button("Excluir", systemImage: "trash", role: .destructive) { loja.excluirAfazeres([c.id]) }.tint(.red)
+            }
         }
         .contextMenu {
             Button(c.done ? "Desmarcar" : "Concluir", systemImage: c.done ? "circle" : "checkmark.circle", action: alternar)

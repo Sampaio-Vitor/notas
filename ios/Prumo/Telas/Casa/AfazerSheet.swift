@@ -10,7 +10,15 @@ struct AfazerSheet: View {
 
     private enum Quando: String, CaseIterable { case none, today, tomorrow, day }
 
-    @State private var carregado = false
+    private struct Rascunho: Equatable {
+        var texto, lista, quem, data, ciclo: String
+        var quando: Quando
+    }
+    private var rascunho: Rascunho {
+        Rascunho(texto: texto, lista: listaId, quem: quem, data: quando == .day ? Datas.chave(data) : "",
+                 ciclo: quando == .none ? "" : ciclo, quando: quando)
+    }
+    @State private var inicial: Rascunho?
     @State private var texto = ""
     @State private var listaId = ""
     @State private var quem = ""
@@ -26,6 +34,7 @@ struct AfazerSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                FaixaStatus()
                 if loja.listasDaCasa.isEmpty {
                     Text("Crie uma lista primeiro.").foregroundStyle(Color.secundario)
                 } else {
@@ -33,15 +42,11 @@ struct AfazerSheet: View {
                 }
             }
             .fundoPrumo()
-            .navigationTitle(id == nil ? "Novo na Casa" : "Editar")
+            .navigationTitle(id == nil ? "Novo afazer" : "Editar afazer")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { fechar() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Salvar", action: salvar)
-                        .disabled(texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loja.listasDaCasa.isEmpty)
-                }
-            }
+            .acoesDeEdicao(alterado: inicial != nil && inicial != rascunho,
+                           podeSalvar: !texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && loja.listaExiste(listaId),
+                           salvar: salvar)
             .onAppear(perform: carregar)
         }
         .tint(.amarelo)
@@ -121,8 +126,8 @@ struct AfazerSheet: View {
     }
 
     private func carregar() {
-        guard !carregado else { return }
-        carregado = true
+        guard inicial == nil else { return }
+        defer { inicial = rascunho }
         let listas = loja.listasDaCasa
         let hoje = loja.hoje
         if let c = original {

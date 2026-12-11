@@ -7,12 +7,13 @@ struct LinhasDaTarefa: View {
     var linha: LinhaDia
     /// O dia planejado de uma tarefa que ficou para trás (no lugar do horário, em vermelho).
     var atraso: String = ""
+    var legenda: String = ""
     /// No Backlog: deslizar para a esquerda leva para hoje.
     var backlog = false
     var estado = EstadoListas.shared
 
     var body: some View {
-        LinhaDaTarefa(linha: linha, atraso: atraso, backlog: backlog)
+        LinhaDaTarefa(linha: linha, atraso: atraso, legenda: legenda, backlog: backlog)
         if estado.aberto(linha.id) {
             ForEach(passosOrdenados) { p in
                 LinhaPasso(tarefa: linha.id, passo: p)
@@ -33,67 +34,78 @@ struct LinhasDaTarefa: View {
 struct LinhaDaTarefa: View {
     var linha: LinhaDia
     var atraso: String = ""
+    var legenda: String = ""
     var backlog = false
     @Environment(Loja.self) private var loja
     @Environment(\.abrirFolhaListas) private var abrir
     @Environment(\.selecionarNoBacklog) private var selecionar
+    @Environment(\.dynamicTypeSize) private var tamanho
     /// No Backlog: o toque que termina um segurar não abre a ficha.
     @State private var segurou = false
     private var estado: EstadoListas { .shared }
 
     var body: some View {
         let t = linha.t, n = linha.p.count, k = linha.feitos
-        let aberto = n > 0 && estado.aberto(t.id)
+        let aberto = estado.aberto(t.id)
         let proximo = !t.done && !aberto ? linha.p.first { !$0.done } : nil
         let acoes = AcoesListas(loja: loja)
-        HStack(spacing: 10) {
+        let layout = tamanho.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        HStack(alignment: tamanho.isAccessibilitySize ? .top : .center, spacing: 6) {
             BotaoMarca(feito: t.done, progresso: n > 0 ? Double(k) / Double(n) : nil, rotulo: t.text) {
                 acoes.alternar(t.id)
             }
             .padding(.leading, -6)
-            Button {
-                if segurou { segurou = false; return }
-                acoes.gravarSePrevista(t.id)
-                abrir(.editar(t.id))
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t.text)
-                        .foregroundStyle(t.done ? Color.secundario : .white)
-                        .strikethrough(t.done, color: .secundario)
-                    if let proximo {
-                        Text(proximo.text).font(.subheadline).foregroundStyle(Color.secundario).lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            meta(t)
-            if n > 0 {
+            layout {
                 Button {
-                    withAnimation(.snappy) { estado.mostrarPassos(t.id) }
+                    if segurou { segurou = false; return }
+                    acoes.gravarSePrevista(t.id)
+                    abrir(.editar(t.id))
                 } label: {
-                    HStack(spacing: 3) {
-                        Text("\(k)/\(n)").monospacedDigit()
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                            .rotationEffect(.degrees(aberto ? 90 : 0))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.text)
+                            .foregroundStyle(t.done ? Color.secundario : .white)
+                            .strikethrough(t.done, color: .secundario)
+                        if !legenda.isEmpty {
+                            Text(legenda).font(.subheadline).foregroundStyle(Color.secundario)
+                        }
+                        if let proximo {
+                            Text(proximo.text).font(.subheadline).foregroundStyle(Color.secundario).lineLimit(tamanho.isAccessibilitySize ? 3 : 1)
+                        }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(k == n ? Color.amarelo : Color.secundario)
-                    .padding(.vertical, 6).padding(.leading, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(aberto ? "Ocultar" : "Mostrar") passos, \(k) de \(n) feitos")
+                HStack(spacing: 6) {
+                    meta(t)
+                    if n > 0 || aberto {
+                        Button {
+                            withAnimation(.snappy) { estado.mostrarPassos(t.id) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                if n > 0 { Text("\(k)/\(n)").monospacedDigit() }
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                                    .rotationEffect(.degrees(aberto ? 90 : 0))
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(n > 0 && k == n ? Color.amarelo : Color.secundario)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(n == 0 ? "Ocultar campo de passo" : "\(aberto ? "Ocultar" : "Mostrar") passos, \(k) de \(n) feitos")
+                    }
+                }
             }
         }
-        .padding(.vertical, -2)
         .modifier(SegurarTarefa(t: t, prevista: linha.v, temPassos: n > 0, selecionar: backlog ? selecionar.map { s in { segurou = true; s(t.id); Task { try? await Task.sleep(for: .seconds(1)); segurou = false } } } : nil))
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if backlog {
                 Button { acoes.moverParaHoje([t.id]) } label: { Label("Hoje", systemImage: "sun.max") }
                     .tint(.amarelo)
-                Button(role: .destructive) { acoes.excluir([t.id]) } label: { Label("Excluir", systemImage: "trash") }
+                Button(role: .destructive) { acoes.excluir([t.id]) } label: { Label("Excluir", systemImage: "trash") }.tint(.red)
             }
         }
     }
@@ -129,7 +141,6 @@ struct LinhaPasso: View {
             BotaoMarca(feito: passo.done, rotulo: passo.text) {
                 AcoesListas(loja: loja).alternarPasso(tarefa: tarefa, passo: passo.id)
             }
-            .scaleEffect(0.85)
             Text(passo.text)
                 .font(.subheadline)
                 .foregroundStyle(passo.done ? Color.secundario : .white)
@@ -137,7 +148,6 @@ struct LinhaPasso: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, 30)
-        .padding(.vertical, -6)
     }
 }
 
@@ -307,44 +317,14 @@ struct EscolherDataSheet: View {
 /// Um afazer da Casa na seção Casa do Hoje (app.js: choreRow com showList).
 struct LinhaAfazerHoje: View {
     var afazer: Afazer
-    var nomeDaLista: String
     @Environment(Loja.self) private var loja
     @Environment(\.abrirFolhaListas) private var abrir
 
     var body: some View {
-        let a = afazer, eu = loja.eu?.id ?? ""
-        let cor = loja.pessoa(a.by).map { Color(hex: $0.color) } ?? .amarelo
-        let pediu = loja.compartilhado && a.who == eu && !a.by.isEmpty && a.by != eu && !a.done ? "\(loja.pessoa(a.by)?.name ?? "Alguém") pediu" : ""
-        let fez = a.done && !a.doneBy.isEmpty ? (a.doneBy == eu ? "Você fez" : "\(loja.pessoa(a.doneBy)?.name ?? "Alguém") fez") : ""
-        let sub = [nomeDaLista, fez.isEmpty ? pediu : fez].filter { !$0.isEmpty }.joined(separator: " · ")
-        let atrasado = !a.date.isEmpty && a.date < loja.hoje && !a.done
-        HStack(spacing: 10) {
-            BotaoMarca(feito: a.done, cor: cor, rotulo: a.text) {
-                EstadoListas.shared.assentar(a.id)
-                loja.alternarAfazer(a.id)
-            }
-            .padding(.leading, -6)
-            Button { abrir(.afazer(a.id)) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(a.text).foregroundStyle(a.done ? Color.secundario : .white).strikethrough(a.done, color: .secundario)
-                    if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(Color.secundario).lineLimit(1) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if !a.date.isEmpty && !a.done && a.date != loja.hoje {
-                HStack(spacing: 3) {
-                    if !a.cycle.isEmpty { Image(systemName: "repeat").font(.caption2) }
-                    Text(diaCurto(a.date))
-                }
-                .font(.subheadline)
-                .foregroundStyle(atrasado ? Color.atrasado : Color.secundario)
-            }
-            // Quem faz: a pessoa, ou meio a meio para qualquer um (app.js: whoDisc).
-            DiscoQuem(quem: a.who)
-        }
-        .padding(.vertical, -2)
+        AfazerLinha(afazer: afazer, mostrarLista: true, mostrarHoje: false, permiteDeslizar: false) {
+            EstadoListas.shared.assentar(afazer.id)
+            loja.alternarAfazer(afazer.id)
+        } editar: { abrir(.afazer(afazer.id)) }
     }
 }
 

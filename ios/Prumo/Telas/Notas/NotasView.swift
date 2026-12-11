@@ -7,6 +7,7 @@ struct NotasView: View {
     @Environment(Loja.self) private var loja
     @Environment(Rotas.self) private var rotas
     @State private var caminho: [DestinoNotas] = []
+    @Environment(\.dynamicTypeSize) private var tamanho
     @State private var busca = ""
     @State private var secao = ""
     @State private var novaNota = false
@@ -15,7 +16,11 @@ struct NotasView: View {
         NavigationStack(path: $caminho) {
             lista
                 .navigationTitle("Notas")
-                .navigationSubtitle(subtitulo)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Nova nota", systemImage: "plus") { novaNota = true }
+                    }
+                }
                 .navigationDestination(for: DestinoNotas.self) { d in
                     switch d {
                     case .nota(let id): NotaView(id: id) { abrirNova($0) }
@@ -35,8 +40,16 @@ struct NotasView: View {
     private var secaoAtiva: String { loja.secoesDeNotas.contains { $0.id == secao } ? secao : "" }
     private var procurando: Bool { !loja.buscaVazia(busca) }
 
-    private var subtitulo: Text {
-        let total = loja.notasTotal, novas = loja.notasNaoVistas
+    private var filtrando: Bool { procurando || !secaoAtiva.isEmpty }
+
+    private func subtitulo(_ achadas: [LinhaNota]) -> Text {
+        let total = loja.notasTotal
+        if filtrando {
+            let novas = achadas.filter(\.nova).count
+            let sufixo = novas > 0 ? " · \(plural(novas, "nova", "novas"))" : ""
+            return Text("\(achadas.count) de \(plural(total, "nota", "notas"))\(sufixo)")
+        }
+        let novas = loja.notasNaoVistas
         guard total > 0 else { return Text("") }
         if novas == 0 { return Text(plural(total, "nota", "notas")) }
         return Text("\(plural(total, "nota", "notas")) · \(Text(plural(novas, "nova", "novas")).foregroundStyle(Color.amarelo))")
@@ -53,8 +66,16 @@ struct NotasView: View {
                 vazio
             } else {
                 if !loja.secoesDeNotas.isEmpty { chips }
+                if filtrando {
+                    HStack {
+                        if procurando { subtitulo(achadas).font(.subheadline).foregroundStyle(Color.secundario) }
+                        Spacer()
+                        Button("Limpar filtros") { busca = ""; secao = "" }.buttonStyle(.borderless)
+                    }
+                    .listRowBackground(Color.clear)
+                }
                 if achadas.isEmpty {
-                    Vazio(texto: procurando || !secaoAtiva.isEmpty ? "Nenhuma nota encontrada." : "Nenhuma nota.")
+                    Vazio(texto: filtrando ? "Nenhuma nota encontrada." : "Nenhuma nota.")
                 } else if procurando {
                     Section {
                         ForEach(achadas) { m in linha(m, secoes: secoes, achado: m.linha) }
@@ -82,18 +103,13 @@ struct NotasView: View {
                     }
                 }
             }
-            Color.clear.frame(height: 56).listRowBackground(Color.clear)
         }
         .listStyle(.insetGrouped)
         .fundoPrumo()
         .refreshable { await loja.sync() }
         .searchable(text: $busca, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar")
         .animation(.default, value: achadas.map(\.id))
-        .overlay(alignment: .bottom) {
-            if total > 0 || apagadas > 0 {
-                BotaoNovo(titulo: "Nova nota") { novaNota = true }
-            }
-        }
+        .navigationSubtitle(subtitulo(achadas))
     }
 
     private var vazio: some View {
@@ -101,9 +117,6 @@ struct NotasView: View {
             Text("Nenhuma nota ainda.").font(.title3.weight(.semibold)).foregroundStyle(.white)
             Text("Texto livre em Markdown, para o que não é tarefa, conta nem lista.")
                 .font(.subheadline).foregroundStyle(Color.secundario).multilineTextAlignment(.center)
-            Button("Nova nota") { novaNota = true }
-                .buttonStyle(.glassProminent).tint(.amarelo).foregroundStyle(.black)
-                .padding(.top, 8)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 48)
@@ -137,6 +150,7 @@ struct NotasView: View {
             .foregroundStyle(ligado ? Color.amarelo : Color(white: 0.82))
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(Capsule().fill(ligado ? Color.amarelo.opacity(0.16) : Color.grupo))
+            .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: ligado)
@@ -145,12 +159,18 @@ struct NotasView: View {
 
     // MARK: Linhas e cartões
 
+    private func contexto(_ m: LinhaNota, _ secoes: [Secao], achado: String = "") -> String {
+        [m.pinned ? "Fixada" : "", secoes.first { $0.id == m.section }?.name ?? "",
+         m.agent, m.progresso, achado.isEmpty ? m.resumoCurto : achado, quandoNota(m.quando, hoje: loja.hoje)]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
     private func linha(_ m: LinhaNota, secoes: [Secao], achado: String = "") -> some View {
         Button { caminho.append(.nota(m.id)) } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(m.titulo).font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                    detalhe(m, achado: achado).font(.subheadline).foregroundStyle(Color.secundario).lineLimit(1)
+                    Text(m.titulo).font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(tamanho.isAccessibilitySize ? nil : 2)
+                    detalhe(m, achado: achado).font(.subheadline).foregroundStyle(Color.secundario).lineLimit(tamanho.isAccessibilitySize ? 3 : 1)
                 }
                 Spacer(minLength: 0)
                 if secoes.contains(where: { $0.id == m.section }) { Bolinha(cor: corDaSecao(m.section, em: secoes)) }
@@ -163,6 +183,7 @@ struct NotasView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(m.nova ? "Nova: \(m.titulo)" : m.titulo)
+        .accessibilityValue(contexto(m, secoes, achado: achado))
         .swipeActions(edge: .leading) {
             Button { loja.fixarNota(m.id, !m.pinned) } label: {
                 Label(m.pinned ? "Desafixar" : "Fixar", systemImage: m.pinned ? "pin.slash.fill" : "pin.fill")
@@ -171,6 +192,7 @@ struct NotasView: View {
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { loja.apagarNota(m.id) } label: { Label("Apagar", systemImage: "trash") }
+                .tint(.red)
         }
         .contextMenu { menuDaLinha(m) }
     }
@@ -186,11 +208,13 @@ struct NotasView: View {
     }
 
     private func cartoes(_ lista: [LinhaNota], secoes: [Secao]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+        let colunas = tamanho.isAccessibilitySize || lista.count == 1 ? 1 : 2
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: colunas), spacing: 10) {
             ForEach(lista) { m in
                 Button { caminho.append(.nota(m.id)) } label: { cartao(m, secoes: secoes) }
                     .buttonStyle(.plain)
                     .contextMenu { menuDaLinha(m) }
+                    .accessibilityValue(contexto(m, secoes))
                     .accessibilityLabel(m.nova ? "Nova: \(m.titulo)" : m.titulo)
             }
         }
@@ -200,7 +224,7 @@ struct NotasView: View {
 
     private func cartao(_ m: LinhaNota, secoes: [Secao]) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(m.titulo).font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
+            Text(m.titulo).font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(tamanho.isAccessibilitySize ? nil : 3)
                 .padding(.trailing, m.nova ? 12 : 0)
             if !m.resumoCurto.isEmpty {
                 Text(m.resumoCurto).font(.footnote).foregroundStyle(Color.secundario).lineLimit(2)

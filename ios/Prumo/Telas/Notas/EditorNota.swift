@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Nova nota ou Editar: título e o Markdown cru, com atalhos de formatação acima do teclado.
-/// OK grava; sair com algo alterado pergunta antes (app.js: memoSheet, mdFormat).
+/// Salvar grava; sair com algo alterado pergunta antes (app.js: memoSheet, mdFormat).
 struct EditorNota: View {
     /// nil cria uma nota nova.
     let id: String?
@@ -17,13 +17,13 @@ struct EditorNota: View {
     @State private var texto = ""
     @State private var base = (titulo: "", texto: "")
     @State private var carregado = false
-    @State private var descartar = false
     @State private var porCima: String?
     @FocusState private var focoTitulo: Bool
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                FaixaStatus().padding(.horizontal, 20)
                 TextField("Título", text: $titulo, axis: .vertical)
                     .font(.title2.weight(.bold))
                     .fontDesign(.rounded)
@@ -34,46 +34,22 @@ struct EditorNota: View {
                     .onChange(of: titulo) { _, novo in
                         // Return no título passa para o texto; o título é uma linha só.
                         if novo.contains("\n") { titulo = novo.replacingOccurrences(of: "\n", with: " "); focoTitulo = false }
-                        if titulo.utf16.count > MEMO_TITLE_MAX { titulo = String(String.UnicodeScalarView(titulo.unicodeScalars.prefix(MEMO_TITLE_MAX))) }
+                        if titulo.utf16.count > MEMO_TITLE_MAX { titulo = caber(titulo, MEMO_TITLE_MAX) }
                     }
                 Divider().overlay(Color.linha).padding(.horizontal, 20)
-                EditorMarkdown(texto: $texto, limite: MEMO_MAX)
-                    .overlay(alignment: .topLeading) {
-                        if texto.isEmpty {
-                            Text("Texto em Markdown").foregroundStyle(Color.secundario.opacity(0.7))
-                                .padding(.horizontal, 20).padding(.top, 10).allowsHitTesting(false)
-                        }
-                    }
-                if let aviso = restante {
-                    Text(aviso).font(.footnote).foregroundStyle(Color.secundario)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.vertical, 6)
-                }
+                CampoMarkdown(texto: $texto, limite: MEMO_MAX)
             }
             .background(Color.grupo)
             .navigationTitle(id == nil ? "Nova nota" : "Editar nota")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar", systemImage: "xmark") { if alterado { descartar = true } else { dismiss() } }
-                        .confirmationDialog("Descartar o que você escreveu?", isPresented: $descartar, titleVisibility: .visible) {
-                            Button("Descartar", role: .destructive) { dismiss() }
-                            Button("Continuar editando", role: .cancel) {}
-                        }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("OK", systemImage: "checkmark") { gravar() }
-                        .tint(.amarelo)
-                        .confirmationDialog(porCima.map { "\($0) mudou o texto desta nota enquanto você editava. Gravar o seu por cima?" } ?? "",
-                                            isPresented: Binding(get: { porCima != nil }, set: { if !$0 { porCima = nil } }),
-                                            titleVisibility: .visible) {
-                            Button("Gravar por cima", role: .destructive) { gravar(forcar: true) }
-                            Button("Continuar editando", role: .cancel) {}
-                        }
-                }
+            .acoesDeEdicao(alterado: alterado, podeSalvar: !nome.isEmpty || !corpo.isEmpty) { gravar() }
+            .confirmationDialog(porCima.map { "\($0) mudou o texto desta nota enquanto você editava. Gravar o seu por cima?" } ?? "",
+                                isPresented: Binding(get: { porCima != nil }, set: { if !$0 { porCima = nil } }),
+                                titleVisibility: .visible) {
+                Button("Gravar por cima", role: .destructive) { gravar(forcar: true) }
+                Button("Continuar editando", role: .cancel) {}
             }
         }
-        .interactiveDismissDisabled(alterado)
         .onAppear(perform: carregar)
         .presentationBackground(Color.grupo)
     }
@@ -98,12 +74,6 @@ struct EditorNota: View {
         return t
     }
     private var alterado: Bool { nome != base.titulo || corpo != base.texto }
-
-    private var restante: String? {
-        let sobra = MEMO_MAX - texto.utf16.count
-        guard sobra <= 2000 else { return nil }
-        return sobra > 0 ? "Cabem mais \(sobra.formatted(.number.locale(Locale(identifier: "pt_BR")))) caracteres." : "A nota chegou ao limite de tamanho."
-    }
 
     private func gravar(forcar: Bool = false) {
         let t = nome, b = corpo, agora = agoraMs()
@@ -141,12 +111,43 @@ struct EditorNota: View {
 
 // MARK: - Campo de texto
 
+/// Um editor para notas pessoais, notas da Casa e detalhes de tarefas.
+struct CampoMarkdown: View {
+    @Binding var texto: String
+    var limite: Int
+    var dica = "Texto em Markdown"
+    var focar = false
+    @State private var recusado = false
+
+    var body: some View {
+        let restantes = limite - texto.utf16.count
+        VStack(spacing: 0) {
+            EditorMarkdown(texto: $texto, limite: limite, focar: focar, recusado: $recusado)
+                .accessibilityLabel(dica)
+                .overlay(alignment: .topLeading) {
+                    if texto.isEmpty {
+                        Text(dica).foregroundStyle(Color.secundario)
+                            .padding(.horizontal, 20).padding(.top, 10)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+            if recusado || restantes <= 2000 {
+                Text(recusado ? "O texto não coube. Tente inserir um trecho menor." : restantes <= 0 ? "Limite de texto atingido." : "Restam \(restantes) caracteres.")
+                    .font(.footnote).foregroundStyle(recusado || restantes <= 0 ? Color.atrasado : Color.secundario)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.vertical, 6)
+            }
+        }
+    }
+}
+
 /// O texto cru num UITextView: guarda o desfazer do sistema, limita o tamanho e tem a barra de
 /// formatação acima do teclado.
 struct EditorMarkdown: UIViewRepresentable {
     @Binding var texto: String
     var limite: Int
     var focar = false
+    @Binding var recusado: Bool
 
     func makeCoordinator() -> Coordenador { Coordenador(self) }
 
@@ -182,11 +183,12 @@ struct EditorMarkdown: UIViewRepresentable {
         weak var campo: UITextView?
         init(_ pai: EditorMarkdown) { self.pai = pai }
 
-        func textViewDidChange(_ v: UITextView) { pai.texto = v.text }
+        func textViewDidChange(_ v: UITextView) { pai.recusado = false; pai.texto = v.text }
 
         func textView(_ v: UITextView, shouldChangeTextIn range: NSRange, replacementText t: String) -> Bool {
             let novo = (v.text as NSString).length - range.length + (t as NSString).length
-            return novo <= pai.limite || (t as NSString).length <= range.length
+            pai.recusado = novo > pai.limite && (t as NSString).length > range.length
+            return !pai.recusado
         }
 
         /// Os atalhos do app.js (MD_TOOLS), com ícones do sistema.
@@ -222,8 +224,9 @@ struct EditorMarkdown: UIViewRepresentable {
 
             func pôr(_ de: Int, _ ate: Int, _ t: String, _ selDe: Int, _ selAte: Int? = nil) {
                 let novoTamanho = valor.length - (ate - de) + (t as NSString).length
-                guard novoTamanho <= pai.limite,
-                      let ini = v.position(from: v.beginningOfDocument, offset: de),
+                guard novoTamanho <= pai.limite else { pai.recusado = true; return }
+                pai.recusado = false
+                guard let ini = v.position(from: v.beginningOfDocument, offset: de),
                       let fim = v.position(from: v.beginningOfDocument, offset: ate),
                       let r = v.textRange(from: ini, to: fim) else { return }
                 v.replace(r, withText: t)

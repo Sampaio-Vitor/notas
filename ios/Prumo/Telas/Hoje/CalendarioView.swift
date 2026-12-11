@@ -52,14 +52,18 @@ struct CalendarioView: View {
                         }
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                if proximos {
+                    Button("Nova reunião", systemImage: "plus") { abrir(.nova(quando: "today", reuniao: true)) }
+                } else if d >= hoje {
+                    Button("Nova tarefa", systemImage: "plus") {
+                        abrir(d > hoje ? .nova(quando: "later", data: d) : .nova(quando: "today"))
+                    }
+                }
+            }
         }
         .safeAreaInset(edge: .bottom) {
-            if proximos {
-                BotaoNovo(titulo: "Nova reunião") { abrir(.nova(quando: "today", reuniao: true)) }
-            } else if d >= hoje {
-                // Hoje e os dias adiante recebem tarefas; os passados só devolvem o que ficou.
-                BotaoNovo(titulo: "Nova tarefa") { abrir(d > hoje ? .nova(quando: "later", data: d) : .nova(quando: "today")) }
-            } else {
+            if !proximos && d < hoje {
                 let n = loja.lerNumero("pendingOn(state, \(js(d))).length")
                 if n > 0 {
                     BotaoLargo(titulo: n == 1 ? "Trazer 1 pendente para hoje" : "Trazer \(n) pendentes para hoje") {
@@ -78,12 +82,12 @@ struct CalendarioView: View {
     private func subtitulo(_ d: String) -> String {
         let l = loja.listasLinhas("tasksForDay(state, \(js(d)))")
         if l.isEmpty { return "Nenhuma tarefa neste dia" }
-        if d > loja.hoje { return plural(l.count, "tarefa prevista", "tarefas previstas") }
+        if d > loja.hoje && !l.contains(where: \.t.done) { return plural(l.count, "tarefa prevista", "tarefas previstas") }
         return "\(l.filter(\.t.done).count) de \(l.count) feitas"
     }
 }
 
-/// A semana do dia escolhido: inicial, número e um ponto (amarelo com pendentes, cinza com
+/// A semana do dia escolhido: abreviação, número e um ponto (amarelo com pendentes, cinza com
 /// tudo feito, nenhum sem tarefas). ‹ › trocam de semana. Cada dia recebe tarefas arrastadas.
 /// Hoje, durante um arraste, usa a `FaixaArraste`.
 struct FaixaSemana: View {
@@ -95,12 +99,26 @@ struct FaixaSemana: View {
         let segunda = Datas.segunda(selecionado)
         let dias = (0..<7).map { Datas.somar(segunda, dias: $0) }
         let marcas: [Int] = loja.ler("\(js(dias)).map(d => { const l = tasksForDay(state, d); return !l.length ? 0 : l.every(t => t.done) ? 2 : 1; })", [])
-        HStack(spacing: 2) {
-            SetaSemana(icone: "chevron.left", rotulo: "Semana anterior") { escolher(Datas.somar(selecionado, dias: -7)) }
+        let anterior = SetaSemana(icone: "chevron.left", rotulo: "Semana anterior") { escolher(Datas.somar(selecionado, dias: -7)) }
+        let proxima = SetaSemana(icone: "chevron.right", rotulo: "Próxima semana") { escolher(Datas.somar(selecionado, dias: 7)) }
+        let semana = HStack(spacing: 0) {
             ForEach(Array(dias.enumerated()), id: \.element) { i, d in
                 DiaDaFaixa(dia: d, selecionado: d == selecionado, hoje: d == loja.hoje, marca: i < marcas.count ? marcas[i] : 0) { escolher(d) }
             }
-            SetaSemana(icone: "chevron.right", rotulo: "Próxima semana") { escolher(Datas.somar(selecionado, dias: 7)) }
+        }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) { anterior; semana; proxima }.frame(minWidth: 9 * 44)
+            VStack(spacing: 0) {
+                HStack {
+                    anterior
+                    Spacer()
+                    Text("\(MESES[Datas.mes(selecionado) - 1].capitalized) \(String(selecionado.prefix(4)))")
+                        .foregroundStyle(.white).font(.subheadline.weight(.medium))
+                    Spacer()
+                    proxima
+                }
+                semana
+            }
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.amarelo)
@@ -116,7 +134,7 @@ private struct SetaSemana: View {
     var acao: () -> Void
 
     var body: some View {
-        Button(action: acao) { Image(systemName: icone).frame(width: 28, height: 52) }
+        Button(action: acao) { Image(systemName: icone).frame(width: 44, height: 44).contentShape(Rectangle()) }
             .accessibilityLabel(rotulo)
     }
 }
@@ -145,7 +163,7 @@ private struct DiaDaFaixa: View {
     var selecionado: Bool
     var hoje: Bool
     var marca: Int
-    /// No lugar da inicial do dia da semana ("Hoje" na faixa do arraste).
+    /// No lugar da abreviação do dia da semana ("Hoje" na faixa do arraste).
     var rotulo: String? = nil
     var acao: () -> Void
     @Environment(Loja.self) private var loja
@@ -154,19 +172,25 @@ private struct DiaDaFaixa: View {
     var body: some View {
         Button(action: acao) {
             VStack(spacing: 3) {
-                Text(rotulo ?? SEMANA_INICIAL[Datas.diaDaSemana(dia)]).font(.caption2).foregroundStyle(Color.secundario)
+                Text(rotulo ?? SEMANA_CURTA[Datas.diaDaSemana(dia)]).font(.caption2).foregroundStyle(Color.secundario)
                 Text("\(Datas.dia(dia))")
                     .font(.body.weight(selecionado || hoje ? .bold : .regular).monospacedDigit())
                     .foregroundStyle(selecionado ? .black : hoje ? Color.amarelo : .white)
-                    .frame(width: 34, height: 34)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: 40, height: 40)
                     .background(Circle().fill(selecionado ? Color.amarelo : alvo ? Color.amarelo.opacity(0.3) : .clear))
                 Circle().fill(marca == 1 ? Color.amarelo : Color.secundario).frame(width: 5, height: 5)
                     .opacity(marca == 0 ? 0 : 1)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .lineLimit(1).minimumScaleFactor(0.6)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(dataLonga(dia))
+        .accessibilityAddTraits(selecionado ? .isSelected : [])
+        .accessibilityValue([hoje ? "Hoje" : "", marca == 1 ? "Tarefas pendentes" : marca == 2 ? "Tudo feito" : "Sem tarefas"]
+            .filter { !$0.isEmpty }.joined(separator: ", "))
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first else { return false }
             AcoesListas(loja: loja).moverParaDia(id, dia)

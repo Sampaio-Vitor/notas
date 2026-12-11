@@ -59,9 +59,6 @@ private struct PreviaConta: Decodable {
 }
 
 private let REPETIR: [(String, String)] = [("none", "Não repete"), ("1", "Todo mês"), ("2", "A cada 2 meses"), ("3", "A cada 3 meses"), ("6", "A cada 6 meses"), ("12", "Todo ano"), ("custom", "Outro…")]
-private let DIAS_FORM = [1, 2, 3, 4, 5, 6, 0]
-private let DIA_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
-
 private struct FormularioConta: View {
     let base: BaseConta
     let doCatalogo: Bool
@@ -80,7 +77,7 @@ private struct FormularioConta: View {
     @State private var weekdays: Set<Int>
     @State private var exclusoes: Set<String>
     @State private var escopo: String
-    @State private var erro = ""
+    @State private var tentouSalvar = false
     @State private var excluir: ExclusaoConta?
     @FocusState private var foco: Campo?
     enum Campo { case texto, valor }
@@ -127,8 +124,42 @@ private struct FormularioConta: View {
         return loja.contasLer("previa(\(obj))", PreviaConta())
     }
 
+    private var alterado: Bool {
+        texto != base.texto || valor != base.valor || calcMode != base.calcMode || cartao != base.cartao
+            || lag != base.lag || Datas.chave(starts) != base.starts || due != base.due
+            || regraSel != base.regraSel || passos != base.passos || exclusoes != Set(base.excluded)
+            || weekdays != Set(base.weekdays.compactMap { Int(String($0)) })
+            || escopo != (doCatalogo ? "future" : "one")
+    }
+
+    private var erroValor: String? {
+        guard faturaAgora == nil else { return nil }
+        guard let centavos = ContasJS.dinheiroDeTexto(valor) else {
+            return "Informe o valor em reais, por exemplo 119,90."
+        }
+        if ocorrencia && centavos > 100_000_000 { return "O valor máximo por sessão é R$ 1.000.000,00." }
+        return nil
+    }
+
     var body: some View {
+        ScrollViewReader { leitor in
+            formulario
+                .acoesDeEdicao(alterado: alterado, podeSalvar: !texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                    tentouSalvar = true
+                    if erroValor != nil || (ocorrencia && weekdays.isEmpty) {
+                        foco = nil
+                        let campo = erroValor != nil ? "valor" : "dias"
+                        withAnimation { leitor.scrollTo(campo, anchor: .center) }
+                    } else {
+                        salvar()
+                    }
+                }
+        }
+    }
+
+    private var formulario: some View {
         Form {
+            FaixaStatus()
             if base.existe {
                 Section {} footer: { Text("Vencimento: \(base.dataTexto)\(base.paga ? " · paga" : "")") }
             }
@@ -155,6 +186,10 @@ private struct FormularioConta: View {
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .focused($foco, equals: .valor)
+                    }
+                    .id("valor")
+                    if tentouSalvar, let erroValor {
+                        Text(erroValor).font(.footnote).foregroundStyle(Color.atrasado)
                     }
                 }
                 if ocorrencia {
@@ -199,9 +234,6 @@ private struct FormularioConta: View {
                     .labelsHidden()
                 }
             }
-            if !erro.isEmpty {
-                Section { Text(erro).foregroundStyle(Color.atrasado) }
-            }
             if base.existe {
                 Section {
                     Button("Excluir conta", role: .destructive) {
@@ -214,15 +246,7 @@ private struct FormularioConta: View {
         .fundoPrumo()
         .navigationTitle(base.existe ? "Editar conta" : "Nova conta")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { fechar() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Salvar", systemImage: "checkmark") { salvar() }
-                    .disabled(texto.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
         .onAppear { if !base.existe { foco = .texto } }
-        .onChange(of: valor) { if !erro.isEmpty { erro = "" } }
         .confirmarExclusaoConta($excluir) { fechar() }
     }
 
@@ -244,29 +268,18 @@ private struct FormularioConta: View {
     @ViewBuilder private var secaoSessoes: some View {
         let p = previa
         Section("Dias da semana") {
-            HStack(spacing: 6) {
-                ForEach(DIAS_FORM, id: \.self) { d in
-                    let on = weekdays.contains(d)
-                    Button {
-                        if on { weekdays.remove(d) } else { weekdays.insert(d) }
-                    } label: {
-                        Text(DIA_CURTO[d])
-                            .font(.subheadline.weight(on ? .semibold : .regular))
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                            .foregroundStyle(on ? .black : .white)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.amarelo : Color.grupo2))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(SEMANA[d])
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
+            DiasDaSemana(dias: weekdays) { d in
+                if weekdays.contains(d) { weekdays.remove(d) } else { weekdays.insert(d) }
             }
-            .sensoryFeedback(.selection, trigger: weekdays)
+            .id("dias")
+            if tentouSalvar && weekdays.isEmpty {
+                Text("Escolha ao menos um dia da semana.").font(.footnote).foregroundStyle(Color.atrasado)
+            }
         }
         Section {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(nomeMes(mesPagamento, hoje: loja.hoje)) · total previsto").font(.footnote).foregroundStyle(Color.secundario)
-                Text(dinheiro(p.total)).font(.title.weight(.bold)).monospacedDigit()
+                ValorConta(centavos: p.total).font(.title.weight(.bold))
                 Text(p.rotulo).font(.footnote).foregroundStyle(Color.secundario)
             }
             .padding(.vertical, 2)
@@ -332,16 +345,10 @@ private struct FormularioConta: View {
     private func salvar() {
         let card = cartaoEscolhido != nil ? cartao : ""
         let agora = faturaAgora
-        guard let amount = agora?.amount ?? ContasJS.dinheiroDeTexto(valor) else {
-            erro = "Informe o valor em reais, por exemplo 119,90."
-            foco = .valor
-            return
-        }
+        guard let amount = agora?.amount ?? ContasJS.dinheiroDeTexto(valor) else { return }
         let nome = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !nome.isEmpty else { foco = .texto; return }
         let calc = calculo
-        if calc.calcMode == "occurrence" && calc.weekdays.isEmpty { erro = "Escolha ao menos um dia da semana."; return }
-        if calc.unitAmount > 100_000_000 { erro = "O valor máximo por sessão é R$ 1.000.000,00."; return }
         let dia = !card.isEmpty && agora != nil ? (Int(agora!.due.suffix(2)) ?? 0) : due
         let expr = ContasJS.expressaoSalvar(bill: base.bill, regra: base.regra, cadeia: base.cadeia, calc: calc, texto: nome,
                                             valor: amount, due: dia, regraSel: regraSel, meses: meses, mes: mesPagamento,

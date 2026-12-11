@@ -19,7 +19,6 @@ struct Raiz: View {
                     .sheet(isPresented: $rotas.ajustesAberto) { AjustesView() }
             }
         }
-        .overlay(alignment: .bottom) { AvisoView() }
         // Na primeira vez com a conta aberta, pede para notificar e liga os lembretes e os avisos.
         .task(id: loja.eu?.id) { if loja.eu != nil { await Lembretes.primeiraVez(loja) } }
         .task(id: "\(loja.revisao)|\(loja.hoje)|\(loja.eu?.id ?? "")") { await Lembretes.agendar(loja) } // lembretes de reunião (Ajustes)
@@ -29,8 +28,13 @@ struct Raiz: View {
         @Bindable var rotas = rotas
         return TabView(selection: $rotas.aba) {
             ForEach(Aba.allCases, id: \.self) { aba in
-                Tab(aba.titulo, systemImage: aba.icone, value: aba) { tela(aba) }
-                    .badge(marcador(aba))
+                Tab(aba.titulo, systemImage: aba.icone, value: aba) {
+                    tela(aba)
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if rotas.aba == aba && !rotas.ajustesAberto { AvisoView() }
+                        }
+                }
+                .badge(marcador(aba))
             }
         }
     }
@@ -58,24 +62,30 @@ struct Raiz: View {
 struct AvisoView: View {
     @Environment(Loja.self) private var loja
 
+    @Environment(\.dynamicTypeSize) private var tamanho
     var body: some View {
         if let aviso = loja.aviso {
-            HStack(spacing: 12) {
+            let layout = tamanho.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 Text(aviso.texto).font(.subheadline).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
                 if let desfazer = aviso.desfazer {
                     // Limpa antes: o desfazer costuma pôr o seu próprio aviso ("Exclusão desfeita.").
-                    Button("Desfazer") { loja.aviso = nil; desfazer() }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.amarelo)
+                    Button { loja.aviso = nil; desfazer() } label: {
+                        Text("Desfazer").font(.subheadline.weight(.semibold)).foregroundStyle(Color.amarelo)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, 16).padding(.vertical, aviso.desfazer == nil || tamanho.isAccessibilitySize ? 12 : 4)
             .glassEffect(.regular, in: .rect(cornerRadius: 18))
-            .padding(.horizontal, 16).padding(.bottom, 96)
+            .padding(.horizontal, 16).padding(.vertical, 6)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .id(aviso.id)
             .task(id: aviso.id) {
                 try? await Task.sleep(for: .seconds(aviso.desfazer == nil ? 3.5 : 10))
-                if loja.aviso?.id == aviso.id { withAnimation { loja.aviso = nil } }
+                if !Task.isCancelled, loja.aviso?.id == aviso.id { withAnimation { loja.aviso = nil } }
             }
         }
     }

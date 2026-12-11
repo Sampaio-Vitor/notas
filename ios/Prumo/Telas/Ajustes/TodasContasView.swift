@@ -15,6 +15,7 @@ struct TodasContasView: View {
     var body: some View {
         let linhas: [LinhaConta] = loja.contasLer("todas(\(js(busca)), \(js(filtro)))", [])
         List {
+            FaixaStatus()
             Picker("Filtrar contas", selection: $filtro) {
                 Text("Todas").tag("all")
                 Text("Recorrentes").tag("recurring")
@@ -59,15 +60,15 @@ struct TodasContasView: View {
     }
 
     private func linha(_ b: LinhaConta) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        LinhaComValor {
             VStack(alignment: .leading, spacing: 3) {
                 Text(b.text).foregroundStyle(.white)
                 Text(b.regra).font(.footnote).foregroundStyle(Color.secundario)
-                Text(b.quando).font(.footnote).foregroundStyle(Color.amarelo)
+                Text(b.quando).font(.footnote).foregroundStyle(b.atrasada ? Color.atrasado : Color.amarelo)
                 if !b.cartao.isEmpty { Text(b.cartao).font(.footnote).foregroundStyle(Color.secundario) }
             }
-            Spacer()
-            Text(dinheiro(b.amount)).font(.subheadline).monospacedDigit().foregroundStyle(.white)
+        } valor: {
+            ValorConta(centavos: b.amount).font(.subheadline).foregroundStyle(.white)
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())

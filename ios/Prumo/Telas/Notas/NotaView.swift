@@ -19,9 +19,10 @@ struct NotaView: View {
             if let m {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
+                        FaixaStatus()
                         if !m.title.isEmpty {
                             Text(m.title)
-                                .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .font(.title.bold()).fontDesign(.rounded)
                                 .foregroundStyle(.white)
                                 .textSelection(.enabled)
                                 .padding(.bottom, 8)

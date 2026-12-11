@@ -20,11 +20,11 @@ struct TrazerDoBacklog: View {
         let filtradas = q.isEmpty ? tarefas : tarefas.filter { chave($0.text).contains(q) }
         let conhecidas = Set(secoes.map(\.id))
         let grupos: [(String, Color?, [Tarefa])] = (secoes.map { s in (s.name, corDaSecao(s.id, em: secoes) as Color?, filtradas.filter { $0.section == s.id }) }
-            + [("Outras", nil, filtradas.filter { !conhecidas.contains($0.section) })]).filter { !$0.2.isEmpty }
+            + [("Sem seção", nil, filtradas.filter { !conhecidas.contains($0.section) })]).filter { !$0.2.isEmpty }
 
         List {
             if grupos.isEmpty {
-                Vazio(texto: "Nada encontrado.")
+                Vazio(texto: q.isEmpty ? "Backlog vazio." : "Nenhuma tarefa encontrada.")
             }
             ForEach(grupos, id: \.0) { nome, cor, lista in
                 Section {

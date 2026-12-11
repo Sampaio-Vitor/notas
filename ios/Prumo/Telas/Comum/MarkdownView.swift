@@ -326,21 +326,21 @@ struct ListaMD: View {
     }
 
     private func tarefa(_ p: BlocoMD, feito: Bool, linha: Int, resto: [BlocoMD]) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 4) {
             Button { contexto.aoMarcar?(linha) } label: {
-                Marca(feito: feito).scaleEffect(0.92)
+                Marca(feito: feito).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(contexto.aoMarcar == nil)
             .sensoryFeedback(.success, trigger: feito) { _, novo in novo }
-            .accessibilityLabel(feito ? "Desmarcar" : "Marcar como feito")
+            .accessibilityLabel("\(feito ? "Desmarcar" : "Marcar como feito") \((p.inl ?? []).map(\.s).joined())")
             VStack(alignment: .leading, spacing: 6) {
                 Text(atribuido(p.inl ?? [], riscado: feito))
                     .font(.body)
                     .foregroundStyle(feito ? Color.secundario : .white)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                    .padding(.top, 1)
+                    .padding(.top, 10)
                 if !resto.isEmpty { BlocosMD(blocos: resto, contexto: dentro, compacto: true) }
             }
         }

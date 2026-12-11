@@ -226,4 +226,120 @@ struct OperacoesTests {
         #expect(!loja.motor.booleano("state.memos.m1.trashed"))
         #expect(recusadas == "[]")
     }
+
+    @Test func vencimentoEfetivoSemAlterarRegra() throws {
+        ContasJS.instalar(loja.motor)
+        loja.motor.rodar("prumoContas.dia('2027-01-10')")
+        loja.commit("bills", "plano", ["text": "Plano", "month": "2027-01", "due": .i(31), "amount": .i(100), "repeat": true, "done": false])
+        for (mes, dia) in [("2027-02", 28), ("2028-02", 29), ("2027-04", 30), ("2027-05", 31)] {
+            let dados = loja.ler("prumoContas.mes(\(js(mes)))", MesContas())
+            let conta = try #require(dados.previstas.first)
+            #expect(conta.due == dia)
+            #expect(conta.dataTexto.hasPrefix("\(dia) de "))
+            #expect(loja.motor.numero("prumoContas.abrir(\(js(conta.id)), false, '\(mes)').due") == 31)
+            #expect(loja.motor.texto("prumoContas.exclusao(\(js(conta.id)), false).resumo").hasPrefix(conta.dataTexto))
+        }
+        #expect(recusadas == "[]")
+    }
+
+    @Test func pendenteSemValorEVencidaNoCatalogo() throws {
+        ContasJS.instalar(loja.motor)
+        loja.motor.rodar("prumoContas.dia('2027-02-11')")
+        loja.commit("bills", "luz", ["text": "Luz", "month": "2027-02", "amount": .i(0), "due": .i(5), "done": false, "repeat": true])
+        let dados = loja.ler("prumoContas.mes('2027-02')", MesContas())
+        #expect(dados.tituloSaldo == "1 pendente")
+        #expect(dados.aPagar.first?.atrasada == true)
+        let todas: [LinhaConta] = loja.ler("prumoContas.todas('', 'all')", [])
+        #expect(todas.first?.quando == "Venceu em: 5 de fevereiro de 2027")
+        loja.commit("bills", "luz", ["done": true])
+        #expect(loja.ler("prumoContas.mes('2027-02')", MesContas()).tituloSaldo == "Tudo pago")
+        #expect(recusadas == "[]")
+    }
+
+    @Test func previsaoPorSessaoNaoPodeSerPaga() throws {
+        ContasJS.instalar(loja.motor)
+        loja.motor.rodar("prumoContas.dia('2027-02-11')")
+        loja.commit("bills", "pilates", ["text": "Pilates", "month": "2027-02", "amount": .i(400), "due": .i(5),
+                                        "calcMode": "occurrence", "unitAmount": .i(100), "weekdays": "2", "repeat": true, "done": false])
+        let dados = loja.ler("prumoContas.mes('2027-03')", MesContas())
+        let conta = try #require(dados.previstas.first)
+        #expect(!conta.pagavel)
+        #expect(!loja.motor.texto("prumoContas.podePagar(\(js(conta.id)))").isEmpty)
+        #expect(recusadas == "[]")
+    }
+
+    @Test func limparAfazeresRespeitaFiltroEConfirmacao() throws {
+        loja.commit("lists", "casa", ["name": "Casa"])
+        for i in 0..<26 {
+            loja.commit("chores", "c\(i)", ["list": "casa", "text": .s("Item \(i)"), "who": .s(i == 25 ? "outra" : ""), "done": true])
+        }
+        let ids: [String] = loja.casaLer("casa_groups('casa', 'mine', \(js(loja.euId)), \(js(hoje)), []).done.map(c => c.id)", [])
+        #expect(ids.count == 25)
+        loja.commit("chores", "c0", ["done": false])
+        loja.commit("chores", "c1", ["who": "outra"])
+        loja.commit("chores", "nova", ["list": "casa", "text": "Nova", "who": "", "done": true])
+        loja.limparConcluidos(ids, lista: "casa", filtro: .mine)
+        let restantes: [String] = loja.ler("liveChores(state).map(c => c.id).sort()", [])
+        #expect(restantes == ["c0", "c1", "c25", "nova"])
+        let desfazer = try #require(loja.aviso?.desfazer)
+        desfazer()
+        #expect(loja.motor.numero("liveChores(state).length") == 27)
+        #expect(recusadas == "[]")
+    }
+
+    @Test func excluirSecaoSoComNotasExigeDestino() {
+        loja.commit("memos", "nota", ["title": "Nota", "section": "s0"])
+        loja.ajustesExcluirSecao("s0", para: nil)
+        #expect(loja.secoes.contains { $0.id == "s0" })
+        loja.ajustesExcluirSecao("s0", para: "s1")
+        #expect(!loja.secoes.contains { $0.id == "s0" })
+        #expect(loja.nota("nota")?.section == "s1")
+        #expect(recusadas == "[]")
+    }
+
+    @Test func desfazerMovimentosRestauraDatasEConclusao() throws {
+        let acoes = AcoesListas(loja: loja)
+        let amanha = Datas.somar(loja.hoje, dias: 1)
+        loja.commit("tasks", "a", ["text": "Agendada", "date": .s(amanha), "section": "s0", "done": true])
+        loja.commit("tasks", "b", ["text": "Backlog", "date": "", "section": "s1", "done": false])
+        acoes.moverParaHoje(["a", "b"])
+        #expect(tarefas(loja.hoje).count == 2)
+        let desfazer = try #require(loja.aviso?.desfazer)
+        desfazer()
+        #expect(tarefas(amanha).first?.done == true)
+        #expect(loja.listasTarefa("b")?.date == "")
+        acoes.moverParaBacklog("a")
+        #expect(loja.listasTarefa("a")?.date == "")
+        let restaurar = try #require(loja.aviso?.desfazer)
+        restaurar()
+        #expect(tarefas(amanha).first?.done == true)
+        #expect(recusadas == "[]")
+    }
+
+    @Test func detalhesMarcadosFicamNoRascunhoAteSalvar() throws {
+        loja.commit("tasks", "t", ["text": "Viagem", "section": "s0", "date": .s(hoje), "done": false])
+        loja.commit("details", "t", ["body": "- [ ] Reservar hotel"])
+        let c = try #require(loja.contextoTarefa(id: "t", hoje: hoje))
+        var rascunho = c.inicial
+        rascunho.detalhes = try #require(loja.marcarCaixaDetalhes(rascunho.detalhes, linha: 0))
+        #expect(rascunho != c.inicial)
+        #expect(loja.contextoTarefa(id: "t", hoje: hoje)?.inicial.detalhes == "- [ ] Reservar hotel")
+        loja.commit(loja.salvarTarefaOps(rascunho, c).ops)
+        #expect(loja.contextoTarefa(id: "t", hoje: hoje)?.inicial.detalhes == "- [x] Reservar hotel")
+        #expect(recusadas == "[]")
+    }
+
+    @Test func novidadesEPontoUsamAMesmaSemana() {
+        let agora = 1_800_000_000_000
+        loja.commit("notes", "antiga", ["title": "Antiga", "edited": .i(agora - 8 * 86_400_000), "editedBy": "ana"])
+        #expect(!loja.casaLer("casa_unseen('eu', \(agora))", true))
+        for i in 0..<10 {
+            loja.commit("notes", "nota\(i)", ["title": "Nova", "edited": .i(agora - i), "editedBy": "ana"])
+        }
+        #expect(loja.casaLer("casa_unseen('eu', \(agora))", false))
+        #expect(loja.casaLer("casa_news('eu', \(agora), 7).length", 0) == 10)
+        loja.commit("prefs", "casa", ["seen": .i(agora)])
+        #expect(!loja.casaLer("casa_unseen('eu', \(agora))", true))
+        #expect(recusadas == "[]")
+    }
 }

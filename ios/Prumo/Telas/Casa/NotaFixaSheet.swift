@@ -7,6 +7,7 @@ struct NotaFixaSheet: View {
     @Environment(Loja.self) private var loja
     @Environment(\.dismiss) private var fechar
     @State private var editando = false
+    @State private var base = (titulo: "", texto: "")
     @State private var titulo = ""
     @State private var texto = ""
     @State private var carregado = false
@@ -36,6 +37,7 @@ struct NotaFixaSheet: View {
     private func leitura(_ n: NotaFixa) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                FaixaStatus()
                 if !n.title.isEmpty { Text(n.title).font(.title2.weight(.bold)) }
                 if !n.body.isEmpty {
                     MarkdownView(texto: n.body) { linha in
@@ -48,11 +50,14 @@ struct NotaFixaSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
         }
-        .navigationTitle("Nota fixa")
+        .navigationTitle("Nota da Casa")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Fechar") { fechar() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Editar") { titulo = n.title; texto = n.body; editando = true }
+                Button("Editar") {
+                    base = (n.title, n.body)
+                    titulo = n.title; texto = n.body; editando = true
+                }
             }
         }
     }
@@ -60,13 +65,20 @@ struct NotaFixaSheet: View {
     private var formulario: some View {
         let n = nota
         return Form {
+            FaixaStatus()
+            Section {
+                Text(loja.compartilhado ? "Compartilhada com \(loja.outrasPessoas.map(\.name).joined(separator: ", "))." : "Nota da Casa.")
+                Text("Ao excluir, a nota não vai para Apagadas. Você pode desfazer por 10 segundos.")
+                    .font(.footnote).foregroundStyle(Color.secundario)
+            }
+            .listRowBackground(Color.clear)
             Section {
                 TextField("Título (ex.: Wi-Fi)", text: $titulo)
                     .focused($focoTitulo)
                     .onChange(of: titulo) { _, v in if v.count > 200 { titulo = String(v.prefix(200)) } }
-                TextField("Texto", text: $texto, axis: .vertical)
-                    .lineLimit(4...)
-                    .onChange(of: texto) { _, v in if v.count > 10000 { texto = String(v.prefix(10000)) } }
+                CampoMarkdown(texto: $texto, limite: 10_000)
+                    .frame(minHeight: 190)
+                    .listRowInsets(EdgeInsets())
             } footer: {
                 if let n, let ed = editadoPor(n) { Text(ed) }
             }
@@ -76,11 +88,10 @@ struct NotaFixaSheet: View {
                 }
             }
         }
-        .navigationTitle(n == nil ? "Nova nota fixa" : "Nota fixa")
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { fechar() } }
-            ToolbarItem(placement: .confirmationAction) { Button("Salvar", action: salvar) }
-        }
+        .navigationTitle(n == nil ? "Nova nota da Casa" : "Editar nota da Casa")
+        .acoesDeEdicao(alterado: titulo != base.titulo || texto != base.texto,
+                       podeSalvar: !(titulo + texto).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       salvar: salvar)
     }
 
     private func editadoPor(_ n: NotaFixa) -> String? {

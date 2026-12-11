@@ -3,6 +3,7 @@ import XCTest
 /// Com o servidor local de teste (porta 4330, vitor/teste) e alguma conta que se repete: a faixa
 /// de meses troca o mês, "Este mês" volta, Agendadas abre o mês tocado e Ajustes → Todas as
 /// contas lista o cadastro com busca. Roda à mão: `xcodebuild test -scheme PrumoUI`.
+@MainActor
 final class ContasUITests: XCTestCase {
     private let calendario = Calendar(identifier: .gregorian)
     private let meses = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
@@ -70,5 +71,30 @@ final class ContasUITests: XCTestCase {
         busca.tap()
         busca.typeText("nenhuma conta tem este nome")
         XCTAssertTrue(app.staticTexts["Nenhuma conta encontrada."].waitForExistence(timeout: 5))
+    }
+
+    func testValorObrigatorioECancelamentoDaEdicao() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-servidor", "http://localhost:4330", "-entrar", "vitor:teste",
+                               "-notificacoes-perguntadas", "YES", "-abrir", "prumo://contas"]
+        app.launch()
+        guard app.buttons["Agendadas"].waitForExistence(timeout: 15) else { throw XCTSkip("Sem servidor de teste local") }
+        app.buttons["Agendadas"].tap()
+        app.buttons["Adicionar conta"].tap()
+        let nome = app.textFields["Nome da conta"]
+        XCTAssertTrue(nome.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Salvar"].isEnabled)
+        nome.tap()
+        nome.typeText("Energia")
+        app.buttons["Salvar"].tap()
+        let erro = app.staticTexts["Informe o valor em reais, por exemplo 119,90."]
+        XCTAssertTrue(erro.waitForExistence(timeout: 5))
+        XCTAssertTrue(erro.isHittable)
+        app.buttons["Cancelar"].tap()
+        app.buttons["Descartar alterações"].tap()
+        XCTAssertTrue(app.buttons["Adicionar conta"].waitForExistence(timeout: 5))
+        app.buttons["Todas as contas"].tap()
+        XCTAssertTrue(app.searchFields["Buscar conta"].waitForExistence(timeout: 5))
     }
 }

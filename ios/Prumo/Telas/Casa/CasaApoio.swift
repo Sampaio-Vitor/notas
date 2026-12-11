@@ -28,8 +28,8 @@ function casa_news(me, now, days) {
   return events.sort((a, b) => b.at - a.at);
 }
 // O mais novo do que se mostra: gravado como visto, um relógio atrasado não deixa o ponto aceso.
-var casa_lastAt = (me, now) => Math.max(0, ...casa_news(me, now, 30).filter(e => e.fresh).map(e => e.at || 0));
-var casa_unseen = (me, now) => casa_news(me, now, 30).some(e => e.fresh && e.at > ((state.prefs && state.prefs.casa && state.prefs.casa.seen) || 0));
+var casa_lastAt = (me, now) => Math.max(0, ...casa_news(me, now, 7).filter(e => e.fresh).map(e => e.at || 0));
+var casa_unseen = (me, now) => casa_news(me, now, 7).some(e => e.fresh && e.at > ((state.prefs && state.prefs.casa && state.prefs.casa.seen) || 0));
 function casa_tiles(today) {
   const toBuy = listed(state).filter(i => !i.done).sort((a, b) => (b.added || 0) - (a.added || 0));
   return {compras: {count: toBuy.length, preview: toBuy.slice(0, 3).map(i => i.text).join(', ')},
@@ -70,12 +70,12 @@ function casa_toggleOps(id, today, now) {
 // choreGroups: Atrasadas, Hoje, Esta semana, Mais adiante, Quando der; as feitas à parte.
 function casa_groups(list, filter, me, today, settling) {
   const test = filter === 'mine' ? c => c.who === me || c.who === '' : filter === 'others' ? c => c.who && c.who !== me : () => true;
-  const items = liveChores(state, list).filter(test), week = shiftDay(today, 6), s = new Set(settling);
+  const all = liveChores(state, list), items = all.filter(test), week = shiftDay(today, 6), s = new Set(settling);
   const open = items.filter(c => !c.done || s.has(c.id)), done = items.filter(c => c.done && !s.has(c.id)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
   const byDate = (a, b) => (a.date || '').localeCompare(b.date || '') || (a.added || 0) - (b.added || 0);
   const groups = [['Atrasadas', c => c.date && c.date < today], ['Hoje', c => c.date === today], ['Esta semana', c => c.date > today && c.date <= week], ['Mais adiante', c => c.date > week], ['Quando der', c => !c.date]]
     .map(([title, t]) => ({title, rows: open.filter(t).sort(byDate)})).filter(g => g.rows.length);
-  return {groups, done: done.slice(0, 20), doneIds: done.map(c => c.id), empty: !open.length && !done.length, count: open.filter(c => !c.done).length};
+  return {groups, done, total: all.length, empty: !open.length && !done.length, count: open.filter(c => !c.done).length};
 }
 // deleteChores: a cópia guarda o que a pessoa escreveu; quem criou e quem fez são do servidor.
 var casa_copies = ids => ids.map(id => state.chores[id]).filter(c => c && !c.deleted)
@@ -110,6 +110,13 @@ extension Loja {
         id == "compras" || lerBool("state.lists[\(js(id))] && !state.lists[\(js(id))].deleted")
     }
     func afazer(_ id: String) -> Afazer? { lerTalvez("state.chores[\(js(id))]") }
+
+    /// Durante a confirmação, outra pessoa pode reabrir ou mover um afazer.
+    func limparConcluidos(_ confirmados: [String], lista: String, filtro: FiltroCasa) {
+        let atuais: [String] = casaLer("casa_groups(\(js(lista)), \(js(filtro.rawValue)), \(js(euId)), \(js(hoje)), []).done.map(c => c.id)", [])
+        let ids = Set(atuais)
+        excluirAfazeres(confirmados.filter { ids.contains($0) })
+    }
 
     /// Exclui afazeres com Desfazer (registros excluídos não voltam: volta uma cópia).
     func excluirAfazeres(_ ids: [String]) {
@@ -214,10 +221,9 @@ struct MarcaQuem: View {
             .frame(width: 24, height: 24)
             .opacity(feito ? 0.75 : 1)
             .animation(.spring(duration: 0.25), value: feito)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(width: 36, height: 36)
-        .contentShape(Rectangle())
         .sensoryFeedback(.success, trigger: feito) { _, novo in novo }
         .accessibilityLabel(rotulo)
     }

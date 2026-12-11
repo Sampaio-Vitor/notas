@@ -9,9 +9,11 @@ struct CasaView: View {
     @Environment(Loja.self) private var loja
     @Environment(Rotas.self) private var rotas
     @State private var caminho: [DestinoCasa] = []
-    @State private var filtro: FiltroCasa = .all
+    @Environment(\.dynamicTypeSize) private var tamanho
+    @State private var listaCriada: String?
+    @State private var criandoParaAfazer = false
     @State private var editando: String?
-    @State private var novoAfazer = false
+    @State private var novoAfazer: IdTexto?
     @State private var novaLista = false
     @State private var nota: IdTexto?
     @State private var novaNota = false
@@ -22,21 +24,13 @@ struct CasaView: View {
                 .navigationDestination(for: DestinoCasa.self) { d in
                     switch d {
                     case .compras: ComprasView()
-                    case .lista(let id): ListaView(id: id, filtro: $filtro)
+                    case .lista(let id): ListaView(id: id)
                     }
                 }
         }
         .tint(.amarelo)
-        .onAppear { abrirDestino(); vista() }
+        .onAppear(perform: abrirDestino)
         .onChange(of: rotas.destino?.id) { abrirDestino() }
-        .onChange(of: loja.casaTemNovidade) { vista() }
-        .onChange(of: rotas.aba) { vista() }
-    }
-
-    /// Ver a Casa é ver as novidades: some o ponto da aba (app.js: markCasaSeen).
-    private func vista() {
-        guard rotas.aba == .compras else { return }
-        DispatchQueue.main.async { if rotas.aba == .compras { loja.marcarCasaVista() } }
     }
 
     /// `prumo://casa/<lista>` (ou `compras`).
@@ -44,14 +38,15 @@ struct CasaView: View {
         guard let d = rotas.destino, d.tipo == "lista" else { return }
         rotas.destino = nil
         if d.id == "compras" { caminho = [.compras] }
-        else if loja.listaExiste(d.id) { caminho = [.lista(d.id)] }
+        // O link pode chegar antes da sincronização. A própria lista acompanha a Loja.
+        else if !d.id.isEmpty { caminho = [.lista(d.id)] }
     }
 
     private var visaoGeral: some View {
         let paraVoce: [Afazer] = loja.casaLer("casa_forYou(\(js(loja.euId)))", [])
         let cartoes: CasaCartoes? = { loja.casaPreparar(); return loja.lerTalvez("casa_tiles(\(js(loja.hoje)))") }()
         let notas: [CasaNota] = loja.casaLer("casa_notes()", [])
-        let novidades: [CasaEvento] = loja.compartilhado ? loja.casaLer("casa_news(\(js(loja.euId)), \(agoraMs()), 7).slice(0, 8)", []) : []
+        let novidades: [CasaEvento] = loja.compartilhado ? loja.casaLer("casa_news(\(js(loja.euId)), \(agoraMs()), 7)", []) : []
         return List {
             FaixaStatus()
             Text(loja.nomesDaCasa)
@@ -73,7 +68,7 @@ struct CasaView: View {
                 ForEach(notas) { n in
                     Button { nota = IdTexto(id: n.id) } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(n.label).foregroundStyle(.white).lineLimit(1)
+                            Text(n.label).foregroundStyle(.white).lineLimit(tamanho.isAccessibilitySize ? nil : 2)
                             if !n.snippet.isEmpty {
                                 Text(n.snippet).font(.footnote).foregroundStyle(Color.secundario).lineLimit(2)
                             }
@@ -84,7 +79,7 @@ struct CasaView: View {
                     .buttonStyle(.plain)
                     .listRowBackground(Color.grupo)
                 }
-                Button("Nova nota") { novaNota = true }
+                Button("Nova nota da Casa") { novaNota = true }
                     .foregroundStyle(Color.amarelo)
                     .listRowBackground(Color.grupo)
             } header: { Cabecalho(titulo: "Notas fixas", contagem: notas.isEmpty ? "" : "\(notas.count)") }
@@ -94,7 +89,10 @@ struct CasaView: View {
                         Text("Nada novo nos últimos 7 dias.").font(.subheadline).foregroundStyle(Color.secundario)
                             .listRowBackground(Color.grupo)
                     }
-                    ForEach(novidades, id: \.self) { e in novidade(e) }
+                    if loja.casaTemNovidade {
+                        Button("Marcar novidades como vistas") { loja.marcarCasaVista() }
+                    }
+                    ForEach(Array(novidades.enumerated()), id: \.offset) { _, e in novidade(e) }
                 } header: { Cabecalho(titulo: "Novidades") }
             }
         }
@@ -103,23 +101,36 @@ struct CasaView: View {
         .navigationTitle("Casa")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { novoAfazer = true } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Novo afazer")
+                Menu {
+                    Button("Novo afazer", systemImage: "checkmark.circle") {
+                        if let lista = loja.listasDaCasa.first {
+                            novoAfazer = IdTexto(id: lista.id)
+                        } else {
+                            criandoParaAfazer = true
+                            novaLista = true
+                        }
+                    }
+                    Button("Nova lista", systemImage: "list.bullet") { novaLista = true }
+                    Button("Nova nota da Casa", systemImage: "doc.text") { novaNota = true }
+                } label: { Label("Adicionar à Casa", systemImage: "plus") }
             }
         }
         .sheet(item: Binding(get: { editando.map(IdTexto.init) }, set: { editando = $0?.id })) { e in AfazerSheet(id: e.id) }
-        .sheet(isPresented: $novoAfazer) { AfazerSheet() }
-        .sheet(isPresented: $novaLista) {
-            ListaSheet(aoCriar: { id in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { caminho = [.lista(id)] }
-            })
+        .sheet(item: $novoAfazer) { lista in AfazerSheet(lista: lista.id) }
+        .sheet(isPresented: $novaLista, onDismiss: {
+            defer { criandoParaAfazer = false; listaCriada = nil }
+            guard let id = listaCriada else { return }
+            if criandoParaAfazer { novoAfazer = IdTexto(id: id) }
+            else { caminho = [.lista(id)] }
+        }) {
+            ListaSheet(paraAfazer: criandoParaAfazer, aoCriar: { listaCriada = $0 })
         }
         .sheet(item: $nota) { n in NotaFixaSheet(id: n.id) }
         .sheet(isPresented: $novaNota) { NotaFixaSheet() }
     }
 
     private func grade(_ c: CasaCartoes) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: tamanho.isAccessibilitySize ? 1 : 2), spacing: 10) {
             Cartao(icone: "cart.fill", cor: .amarelo, nome: "Compras", contagem: c.compras.count,
                    sub: Text(c.compras.count > 0 ? c.compras.preview : "Lista vazia")) { caminho = [.compras] }
             ForEach(Array(c.lists.enumerated()), id: \.element.id) { i, l in
@@ -171,11 +182,11 @@ private struct Cartao: View {
     var body: some View {
         Button(action: acao) {
             VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: icone).font(.system(size: 13, weight: .bold)).foregroundStyle(.black)
+                Image(systemName: icone).accessibilityHidden(true).font(.system(size: 13, weight: .bold)).foregroundStyle(.black)
                     .frame(width: 28, height: 28).background(Circle().fill(cor))
                 Spacer(minLength: 0)
                 HStack {
-                    Text(nome).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(nome).font(.subheadline.weight(.semibold)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if contagem > 0 { Text("\(contagem)").font(.subheadline).foregroundStyle(Color.secundario) }
                 }

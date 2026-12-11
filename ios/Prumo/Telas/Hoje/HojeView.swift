@@ -14,6 +14,7 @@ enum PaginaHoje: Hashable {
 struct HojeView: View {
     @Environment(Loja.self) private var loja
     @Environment(Rotas.self) private var rotas
+    @Environment(\.dynamicTypeSize) private var tamanho
     /// O dia mostrado; nil é hoje.
     @State private var dia: String?
     @State private var folha: FolhaListas?
@@ -22,6 +23,7 @@ struct HojeView: View {
     @State private var proximosDias = false
     @State private var arrasto: CGFloat = 0
     @State private var largura: CGFloat = 400
+    @State private var rolada = false
     @State private var vindoDe: Edge = .trailing
     private var estado: EstadoListas { .shared }
 
@@ -33,7 +35,7 @@ struct HojeView: View {
     var body: some View {
         let data = mostrado, hoje = loja.hoje, ehHoje = data == hoje
         NavigationStack(path: $pilha) {
-            ListaDoDia(data: data)
+            ListaDoDia(data: data, resumo: tamanho.isAccessibilitySize ? subtitulo(data) : nil)
                 .offset(x: arrasto)
                 .opacity(1 - min(0.5, abs(arrasto) / 700))
                 .id(data)
@@ -47,8 +49,16 @@ struct HojeView: View {
                     if borda == .leading { mudar(-1) } else if borda == .trailing { mudar(1) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { largura = $0 }
+                // A faixa altera a margem da lista. Se a barra já recolheu, não deixar o
+                // título grande voltar e deslocar os alvos enquanto o dedo está sobre eles.
+                .onScrollGeometryChange(for: Bool.self) { g in
+                    g.contentOffset.y + g.contentInsets.top > 1
+                } action: { _, foraDoTopo in
+                    if estado.arrastando == nil { rolada = foraDoTopo }
+                }
+                .navigationBarTitleDisplayMode(rolada && estado.arrastando != nil ? .inline : .automatic)
                 .navigationTitle(ehHoje ? "Hoje" : tituloDia(data, hoje: hoje))
-                .navigationSubtitle(subtitulo(data))
+                .navigationSubtitle(tamanho.isAccessibilitySize ? "" : subtitulo(data))
                 .toolbar { barra(ehHoje) }
                 .navigationDestination(for: PaginaHoje.self) { p in
                     switch p {
@@ -78,11 +88,14 @@ struct HojeView: View {
     // MARK: - Partes
 
     private func subtitulo(_ data: String) -> String {
-        let linhas = loja.listasDoDia(data), feitas = linhas.filter(\.t.done).count
+        let linhas = loja.listasDoDia(data)
+        let casa = data == loja.hoje ? loja.afazeresDeHoje : []
+        let total = linhas.count + casa.count
+        let feitas = linhas.filter(\.t.done).count + casa.filter(\.done).count
         let base = dataLonga(data)
-        guard !linhas.isEmpty else { return base }
-        if data > loja.hoje { return "\(base) · \(plural(linhas.count, "prevista", "previstas"))" }
-        return "\(base) · \(feitas) de \(linhas.count) feitas"
+        guard total > 0 else { return base }
+        if data > loja.hoje && feitas == 0 { return "\(base) · \(plural(total, "prevista", "previstas"))" }
+        return "\(base) · \(feitas) de \(total) feitas"
     }
 
     @ToolbarContentBuilder private func barra(_ ehHoje: Bool) -> some ToolbarContent {
@@ -115,15 +128,16 @@ struct HojeView: View {
             .accessibilityLabel(atrasadas ? "Backlog, com tarefas atrasadas" : "Backlog")
             Button { proximosDias = false; pilha = [.calendario(mostrado)] } label: { Image(systemName: "calendar") }
                 .accessibilityLabel("Calendário")
+            if mostrado >= loja.hoje {
+                Button("Nova tarefa", systemImage: "plus") {
+                    folha = ehHoje ? .nova(quando: "today") : .nova(quando: "later", data: mostrado)
+                }
+            }
         }
     }
 
-    /// O botão do pé: Nova tarefa (hoje e dias adiante) ou trazer as pendentes de um dia passado.
     @ViewBuilder private func rodape(_ data: String) -> some View {
-        let hoje = loja.hoje
-        if data > hoje {
-            BotaoNovo(titulo: "Nova tarefa") { folha = .nova(quando: "later", data: data) }
-        } else if data < hoje {
+        if data < loja.hoje {
             let n = loja.lerNumero("pendingOn(state, \(js(data))).length")
             if n > 0 {
                 BotaoLargo(titulo: n == 1 ? "Trazer 1 pendente para hoje" : "Trazer \(n) pendentes para hoje") {
@@ -131,8 +145,6 @@ struct HojeView: View {
                     mudar(0)
                 }
             }
-        } else if !loja.listasDoDia(hoje).isEmpty || !loja.afazeresDeHoje.isEmpty {
-            BotaoNovo(titulo: "Nova tarefa") { folha = .nova(quando: "today") }
         }
     }
 
@@ -181,9 +193,9 @@ struct ListaDoDia: View {
     var data: String
     /// No Calendário: as tarefas do dia, sem aviso nem Casa.
     var calendario = false
+    var resumo: String? = nil
     @Environment(Loja.self) private var loja
     @Environment(Rotas.self) private var rotas
-    @Environment(\.abrirFolhaListas) private var abrir
     private var estado: EstadoListas { .shared }
 
     var body: some View {
@@ -192,8 +204,11 @@ struct ListaDoDia: View {
         let afazeres = ehHoje ? loja.afazeresDeHoje : []
         List {
             FaixaStatus()
+            if let resumo {
+                Text(resumo).font(.subheadline).foregroundStyle(Color.secundario).listRowBackground(Color.clear)
+            }
             if ehHoje { AvisoPendentes() }
-            GruposPorSecao(linhas: linhas, contagem: { adiante ? "\($0.count)" : deTotal($0) })
+            GruposPorSecao(linhas: linhas, contagem: { adiante && !$0.contains(where: \.t.done) ? "\($0.count)" : deTotal($0) })
             if !afazeres.isEmpty { secaoCasa(afazeres) }
             if linhas.isEmpty && afazeres.isEmpty { vazio(ehHoje: ehHoje, adiante: adiante) }
         }
@@ -202,7 +217,6 @@ struct ListaDoDia: View {
     }
 
     private func secaoCasa(_ lista: [Afazer]) -> some View {
-        let nomes: [String: String] = loja.ler("Object.fromEntries(liveLists(state).map(l => [l.id, l.name]))", [:])
         let ordem = lista.enumerated().sorted { a, b in
             let x = estado.afundada(a.element.id, feito: a.element.done), y = estado.afundada(b.element.id, feito: b.element.done)
             if x != y { return !x }
@@ -210,7 +224,7 @@ struct ListaDoDia: View {
             return a.offset < b.offset
         }.map(\.element)
         return Section {
-            ForEach(ordem) { a in LinhaAfazerHoje(afazer: a, nomeDaLista: nomes[a.list] ?? "") }
+            ForEach(ordem) { a in LinhaAfazerHoje(afazer: a) }
         } header: {
             HStack(spacing: 8) {
                 Image(systemName: "house.fill").font(.caption).foregroundStyle(Color.amarelo)
@@ -226,15 +240,10 @@ struct ListaDoDia: View {
             let espera = loja.lerNumero("live(state, 'tasks').filter(t => t.date === '').length")
             VStack(spacing: 16) {
                 Text("Nada para hoje.").foregroundStyle(Color.secundario)
-                HStack(spacing: 10) {
-                    Button("Nova tarefa") { abrir(.nova(quando: "today")) }
-                        .buttonStyle(.glassProminent).tint(.amarelo).foregroundStyle(.black)
-                    if espera > 0 {
-                        Button("Ver backlog (\(espera))") { rotas.destino = ("backlog", "") }
-                            .buttonStyle(.glass)
-                    }
+                if espera > 0 {
+                    Button("Ver backlog (\(espera))") { rotas.destino = ("backlog", "") }
+                        .buttonStyle(.glass).font(.body.weight(.semibold))
                 }
-                .font(.body.weight(.semibold))
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 40)
@@ -249,6 +258,7 @@ struct ListaDoDia: View {
 struct AvisoPendentes: View {
     @Environment(Loja.self) private var loja
 
+    @Environment(\.dynamicTypeSize) private var tamanho
     private struct Pendencia: Decodable { var date: String; var tasks: [Tarefa] }
 
     var body: some View {
@@ -257,7 +267,10 @@ struct AvisoPendentes: View {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(n == 1 ? "1 tarefa \(de) não foi feita." : "\(n) tarefas \(de) não foram feitas.")
-                    HStack(spacing: 10) {
+                    let layout = tamanho.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                        : AnyLayout(HStackLayout(spacing: 10))
+                    layout {
                         Button("Trazer para hoje") {
                             withAnimation { AcoesListas(loja: loja).trazer(de: p.date) }
                         }
@@ -267,7 +280,7 @@ struct AvisoPendentes: View {
                         }
                         .buttonStyle(.glass)
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .controlSize(.large).font(.subheadline.weight(.semibold))
                 }
                 .padding(.vertical, 6)
             }

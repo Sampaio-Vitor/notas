@@ -19,6 +19,7 @@ enum ContasJS {
       const ritmoTexto = n => n === 1 ? 'todo mês' : n === 12 ? 'todo ano' : `a cada ${n} meses`;
       // app.js: billDate, billCalcLabel, cardLabel
       const dataConta = b => b.due ? `${Number(billDueDate(b).slice(8, 10))} de ${mesDe(b.month)} de ${b.month.slice(0, 4)}` : nomeMes(b.month);
+      const vencida = b => !b.done && (b.month < atual() || (b.due > 0 && billDueDate(b) < H));
       const calculo = b => b.calcMode === 'occurrence' ? `${plural(billIncludedDates(b).length, 'sessão', 'sessões')}${b.lag === 1 ? ` de ${mesDe(billSessionMonth(b))}` : ''} × ${dinheiro(b.unitAmount)}` : '';
       const cartao = b => {
         const card = linkedCard(state, b);
@@ -27,7 +28,7 @@ enum ContasJS {
       };
       const linha = b => {
         const ritmo = b.repeat !== false ? billEvery(b) : 1;
-        return {...b, amount: b.amount || 0, ritmo, ritmoTexto: ritmoTexto(ritmo), dataTexto: dataConta(b), calculo: calculo(b), cartao: cartao(b), pagavel: !!b.done || billPayable(b, atual())};
+        return {...b, due: b.due ? Number(billDueDate(b).slice(-2)) : 0, atrasada: vencida(b), amount: b.amount || 0, ritmo, ritmoTexto: ritmoTexto(ritmo), dataTexto: dataConta(b), calculo: calculo(b), cartao: cartao(b), pagavel: !!b.done || billPayable(b, atual())};
       };
       const soma = l => l.reduce((n, b) => n + (b.amount || 0), 0);
       const porVencimento = l => [...l].sort((a, b) => (a.due || 99) - (b.due || 99) || a.text.localeCompare(b.text));
@@ -55,13 +56,13 @@ enum ContasJS {
         // última conta gravada, se for depois) e os meses que ficaram com conta atrasada: num mês
         // que passou, qualquer uma não paga; neste, as que venceram antes de hoje.
         faixa() {
-          const dia = Number(H.slice(8, 10)), contas = live(state, 'bills').filter(b => /^\d{4}-\d{2}$/.test(b.month || ''));
+          const contas = live(state, 'bills').filter(b => /^\d{4}-\d{2}$/.test(b.month || ''));
           let ini = atual(), fim = shiftMonth(atual(), 12);
           const atrasados = new Set();
           for (const b of contas) {
             if (b.month < ini) ini = b.month;
             if (b.month > fim) fim = b.month;
-            if (!b.done && (b.month < atual() || (b.month === atual() && b.due && b.due < dia))) atrasados.add(b.month);
+            if (vencida(b)) atrasados.add(b.month);
           }
           return {ini, fim, atrasados: [...atrasados]};
         },
@@ -75,7 +76,7 @@ enum ContasJS {
             .filter(b => itemKey(b.text).includes(itemKey(busca)) && (filtro === 'all' || b.recurring === (filtro === 'recurring')))
             .map(b => ({...linha(b),
               regra: `${b.recurring ? ritmoTexto(billEvery(billRule(state, b))) : 'Não repete'}${b.calcMode === 'occurrence' ? ` · ${dinheiro(b.unitAmount)}/sessão${b.lag === 1 ? ' · paga no mês seguinte' : ''}` : ''}`,
-              quando: `${b.month < atual() ? 'Pendente' : 'Próxima'}: ${dataConta(b)}`}));
+              quando: `${vencida(b) ? (b.due ? 'Venceu em' : 'Pendente') : 'Próxima'}: ${dataConta(b)}`}));
         },
         // app.js: toggleBill. '' = pode pagar; senão, o aviso.
         podePagar(id) {
@@ -176,7 +177,7 @@ struct CalculoConta: Encodable, Hashable {
 struct LinhaConta: Decodable, Identifiable, Hashable {
     var id: String, text: String, amount: Int, due: Int, month: String, done: Bool
     var calcMode: String, unitAmount: Int, lag: Int, virtual: Bool, recurring: Bool?
-    var ritmo: Int, ritmoTexto: String, dataTexto: String, calculo: String, cartao: String, pagavel: Bool
+    var ritmo: Int, ritmoTexto: String, dataTexto: String, calculo: String, cartao: String, pagavel: Bool, atrasada: Bool
     var progresso: String, pagaEm: String, regra: String, quando: String
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: Chave.self)
@@ -184,7 +185,7 @@ struct LinhaConta: Decodable, Identifiable, Hashable {
         done = c.b("done"); calcMode = c.s("calcMode"); unitAmount = c.i("unitAmount"); lag = c.i("lag")
         virtual = c.b("virtual"); recurring = c.ob("recurring")
         ritmo = c.i("ritmo", 1); ritmoTexto = c.s("ritmoTexto"); dataTexto = c.s("dataTexto"); calculo = c.s("calculo")
-        cartao = c.s("cartao"); pagavel = c.b("pagavel"); progresso = c.s("progresso"); pagaEm = c.s("pagaEm")
+        cartao = c.s("cartao"); pagavel = c.b("pagavel"); atrasada = c.b("atrasada"); progresso = c.s("progresso"); pagaEm = c.s("pagaEm")
         regra = c.s("regra"); quando = c.s("quando")
     }
 }
@@ -192,6 +193,11 @@ struct LinhaConta: Decodable, Identifiable, Hashable {
 struct MesContas: Decodable {
     var aPagar: [LinhaConta] = [], pagas: [LinhaConta] = [], previstas: [LinhaConta] = [], acumulando: [LinhaConta] = []
     var falta = 0, previsto = 0
+
+    var tituloSaldo: String {
+        if aPagar.isEmpty { return "Tudo pago" }
+        return falta == 0 ? plural(aPagar.count, "pendente", "pendentes") : "Falta pagar"
+    }
 }
 
 /// O alcance da faixa de meses e os meses com conta atrasada.

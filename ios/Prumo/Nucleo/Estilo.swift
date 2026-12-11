@@ -66,12 +66,13 @@ struct BotaoMarca: View {
     var rotulo: String = ""
     var acao: () -> Void
     var body: some View {
-        Button(action: acao) { Marca(feito: feito, progresso: progresso, cor: cor) }
-            .buttonStyle(.plain)
-            .frame(width: 36, height: 36)
-            .contentShape(Rectangle())
-            .sensoryFeedback(.success, trigger: feito) { _, novo in novo }
-            .accessibilityLabel(feito ? "Desmarcar \(rotulo)" : "Concluir \(rotulo)")
+        Button(action: acao) {
+            Marca(feito: feito, progresso: progresso, cor: cor)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.success, trigger: feito) { _, novo in novo }
+        .accessibilityLabel(feito ? "Desmarcar \(rotulo)" : "Concluir \(rotulo)")
     }
 }
 
@@ -120,20 +121,65 @@ struct Vazio: View {
     }
 }
 
-/// O botão flutuante amarelo do pé da tela ("+ Nova tarefa").
-struct BotaoNovo: View {
-    var titulo: String
-    var acao: () -> Void
+/// Mesma proteção contra descarte em todas as fichas de edição.
+private struct AcoesDeEdicao: ViewModifier {
+    let alterado: Bool
+    let podeSalvar: Bool
+    let salvar: () -> Void
+    @Environment(\.dismiss) private var fechar
+    @State private var confirmar = false
+
+    func body(content: Content) -> some View {
+        content
+            .interactiveDismissDisabled(alterado)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar", systemImage: "xmark") {
+                        if alterado { confirmar = true } else { fechar() }
+                    }
+                    .confirmationDialog("Descartar alterações?", isPresented: $confirmar, titleVisibility: .visible) {
+                        Button("Descartar alterações", role: .destructive) { fechar() }
+                        Button("Continuar editando", role: .cancel) {}
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Salvar", systemImage: "checkmark", action: salvar)
+                        .disabled(!podeSalvar)
+                }
+            }
+    }
+}
+
+extension View {
+    func acoesDeEdicao(alterado: Bool, podeSalvar: Bool, salvar: @escaping () -> Void) -> some View {
+        modifier(AcoesDeEdicao(alterado: alterado, podeSalvar: podeSalvar, salvar: salvar))
+    }
+}
+
+/// A ordem é a mesma do Calendário. O modelo numera domingo como zero.
+struct DiasDaSemana: View {
+    var dias: Set<Int>
+    var alternar: (Int) -> Void
+    @Environment(\.dynamicTypeSize) private var tamanho
+
     var body: some View {
-        Button(action: acao) {
-            Label(titulo, systemImage: "plus")
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 18).padding(.vertical, 12)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: tamanho.isAccessibilitySize ? 3 : 7), spacing: 6) {
+            ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { d in
+                let on = dias.contains(d)
+                Button { alternar(d) } label: {
+                    Text(SEMANA_CURTA[d])
+                        .font(.subheadline.weight(on ? .semibold : .regular))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(on ? Color.black : .white)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(on ? Color.amarelo : Color.grupo2))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SEMANA[d])
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
-        .buttonStyle(.glassProminent)
-        .tint(.amarelo)
-        .foregroundStyle(.black)
-        .padding(.bottom, 8)
+        .sensoryFeedback(.selection, trigger: dias)
     }
 }
 

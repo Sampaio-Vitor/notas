@@ -4,12 +4,13 @@ import SwiftUI
 /// lista nova (para abri-la); `aoExcluir` sai da página da lista.
 struct ListaSheet: View {
     var id: String? = nil
+    var paraAfazer = false
     var aoCriar: ((String) -> Void)? = nil
     var aoExcluir: (() -> Void)? = nil
     @Environment(Loja.self) private var loja
     @Environment(\.dismiss) private var fechar
     @State private var nome = ""
-    @State private var carregado = false
+    @State private var inicial: String?
     @State private var confirmar = false
     @FocusState private var foco: Bool
 
@@ -19,6 +20,7 @@ struct ListaSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                FaixaStatus()
                 TextField("Nome (ex.: Viagem, Presentes)", text: $nome)
                     .focused($foco)
                     .onSubmit(salvar)
@@ -38,21 +40,18 @@ struct ListaSheet: View {
             }
             .fundoPrumo()
             .navigationTitle(existe ? "Lista" : "Nova lista")
+            .navigationSubtitle(paraAfazer ? "Para guardar o novo afazer" : "")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { fechar() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(existe ? "Salvar" : "Criar", action: salvar).disabled(limpo.isEmpty)
-                }
-            }
+            .acoesDeEdicao(alterado: inicial != nil && nome != inicial,
+                           podeSalvar: !nome.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, salvar: salvar)
             .onAppear {
-                guard !carregado else { return }
-                carregado = true
+                guard inicial == nil else { return }
+                defer { inicial = nome }
                 if let id, existe { nome = loja.nomeDaLista(id) } else { foco = true }
             }
         }
         .tint(.amarelo)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
     private var limpo: String { nome.split(whereSeparator: \.isWhitespace).joined(separator: " ") }

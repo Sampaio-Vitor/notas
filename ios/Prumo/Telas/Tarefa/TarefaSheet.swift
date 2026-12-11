@@ -21,13 +21,13 @@ struct TarefaSheet: View {
     @State private var f = FormTarefa()
     @State private var naoExiste = false
     @State private var escrevendoDetalhes = false
-    @State private var perguntarDescartar = false
+    @State private var confirmarParada = false
     @State private var erro: String?
     @State private var idCopiado = false
     @State private var afundar: Task<Void, Never>?
     @FocusState private var foco: Campo?
 
-    private enum Campo: Hashable { case texto, detalhes, novoPasso, passo(UUID) }
+    private enum Campo: Hashable { case texto, novoPasso, passo(UUID) }
 
     var body: some View {
         NavigationStack {
@@ -39,26 +39,12 @@ struct TarefaSheet: View {
             .fundoPrumo()
             .navigationTitle(ctx?.titulo ?? (id == nil && repeticao == nil ? (reuniao ? "Nova reunião" : "Nova tarefa") : "Editar tarefa"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { cancelar() }
-                        .confirmationDialog("Descartar o que você escreveu?", isPresented: $perguntarDescartar, titleVisibility: .visible) {
-                            Button("Descartar alterações", role: .destructive) { fechar() }
-                            Button("Continuar editando", role: .cancel) {}
-                        }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Salvar") { salvar() }
-                        .fontWeight(.semibold)
-                        .disabled(ctx == nil || !podeSalvar)
-                }
-            }
+            .acoesDeEdicao(alterado: sujo, podeSalvar: ctx != nil && podeSalvar, salvar: salvar)
             .alert(erro ?? "", isPresented: Binding(get: { erro != nil }, set: { if !$0 { erro = nil } })) {
                 Button("OK", role: .cancel) {}
             }
         }
         .tint(.amarelo)
-        .interactiveDismissDisabled(sujo)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onAppear(perform: carregar)
@@ -84,10 +70,6 @@ struct TarefaSheet: View {
         let quando: QuandoTarefa = ctx.editandoRepeticao ? .hoje : f.quando
         let trazendo = quando != .backlog && !f.trazer.isEmpty && ctx.podeTrazer
         return !f.texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || trazendo
-    }
-
-    private func cancelar() {
-        if sujo { perguntarDescartar = true } else { fechar() }
     }
 
     private func salvar() {
@@ -121,6 +103,7 @@ struct TarefaSheet: View {
     @ViewBuilder private func formulario(_ c: ContextoTarefa) -> some View {
         let quando: QuandoTarefa = c.editandoRepeticao ? .hoje : f.quando
         Form {
+            FaixaStatus()
             Section {
                 TextField("Tarefa", text: $f.texto, axis: .vertical)
                     .font(.body)
@@ -153,30 +136,10 @@ struct TarefaSheet: View {
         let tem = !f.detalhes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if escrevendoDetalhes {
             Section {
-                TextEditor(text: $f.detalhes)
-                    .focused($foco, equals: .detalhes)
-                    .frame(minHeight: 150)
-                    .font(.body)
-                    // O limite do servidor (app.js: maxlength), contado como lá: não deixa passar.
-                    .onChange(of: f.detalhes) { _, novo in
-                        if novo.utf16.count > DETAILS_MAX { f.detalhes = caber(novo, DETAILS_MAX) }
-                    }
-                    .overlay(alignment: .topLeading) {
-                        if f.detalhes.isEmpty {
-                            Text("Contexto, links, anotações. Markdown: **negrito**, - lista, - [ ] caixa, [link](https://…)")
-                                .foregroundStyle(Color.secundario.opacity(0.7))
-                                .padding(.top, 8).padding(.leading, 5)
-                                .allowsHitTesting(false)
-                        }
-                    }
+                CampoMarkdown(texto: $f.detalhes, limite: DETAILS_MAX, dica: "Contexto, links, anotações…", focar: true)
+                    .frame(minHeight: 180)
             } header: {
                 cabecalhoDetalhes(botao: tem ? "Ver" : nil) { escrevendoDetalhes = false; foco = nil }
-            } footer: {
-                let sobra = DETAILS_MAX - f.detalhes.utf16.count
-                if sobra <= 2000 {
-                    Text(sobra > 0 ? "Cabem mais \(sobra.formatted(.number.locale(Locale(identifier: "pt_BR")))) caracteres." : "Os detalhes chegaram ao limite de tamanho.")
-                        .foregroundStyle(sobra > 0 ? Color.secundario : Color.atrasado)
-                }
             }
         } else if tem {
             Section {
@@ -186,11 +149,11 @@ struct TarefaSheet: View {
                         .font(.footnote).foregroundStyle(Color.secundario)
                 }
             } header: {
-                cabecalhoDetalhes(botao: "Editar") { escrevendoDetalhes = true; foco = .detalhes }
+                cabecalhoDetalhes(botao: "Editar") { foco = nil; escrevendoDetalhes = true }
             }
         } else {
             Section {
-                Button { escrevendoDetalhes = true; foco = .detalhes } label: {
+                Button { foco = nil; escrevendoDetalhes = true } label: {
                     Label("Adicionar detalhes", systemImage: "plus")
                 }
             }
@@ -207,16 +170,9 @@ struct TarefaSheet: View {
         }
     }
 
-    /// Uma caixa marcada nos detalhes: os gravados mudam na hora, como numa nota; os que ainda
-    /// estão sendo escritos guardam a marca até o Salvar (app.js: toggleDetailsBox).
+    /// A marca faz parte do rascunho e só é gravada com o restante da ficha.
     private func marcarCaixa(_ linha: Int) {
-        guard let c = ctx, let novo = loja.marcarCaixaDetalhes(f.detalhes, linha: linha) else { return }
-        let gravado: Detalhes? = c.chaveDetalhes.isEmpty ? nil : loja.lerTalvez("detailsAt(state, \(js(c.chaveDetalhes)))")
-        if let gravado, gravado.body == f.detalhes, c.inicial.detalhes == f.detalhes {
-            loja.commit("details", c.chaveDetalhes, ["body": .s(novo)])
-            ctx?.inicial.detalhes = novo
-        }
-        f.detalhes = novo
+        if let novo = loja.marcarCaixaDetalhes(f.detalhes, linha: linha) { f.detalhes = novo }
     }
 
     private func quandoEscrito(_ ms: Int) -> String {
@@ -415,23 +371,7 @@ struct TarefaSheet: View {
     }
 
     private var diasDaSemana: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<7, id: \.self) { d in
-                let on = f.dias.contains(d)
-                Button { alternarDia(d) } label: {
-                    Text(SEMANA_INICIAL[d])
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(on ? Color.black : .white)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(Circle().fill(on ? Color.amarelo : Color.grupo2))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(SEMANA[d])
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(.vertical, 2)
-        .sensoryFeedback(.selection, trigger: f.dias)
+        DiasDaSemana(dias: f.dias, alternar: alternarDia)
     }
 
     private func mudarRegra(_ nova: RegraRepeticao) {
@@ -495,8 +435,13 @@ struct TarefaSheet: View {
                     .sensoryFeedback(.success, trigger: idCopiado)
                 }
                 if c.repeticao != nil {
-                    Button("Parar de repetir", systemImage: "repeat", role: c.editandoRepeticao ? .destructive : nil, action: pararDeRepetir)
-                        .foregroundStyle(c.editandoRepeticao ? Color.atrasado : .amarelo)
+                    Button("Parar de repetir", systemImage: "repeat", role: .destructive) { confirmarParada = true }
+                        .tint(.red)
+                        .confirmationDialog("Encerrar a repetição para os próximos dias?", isPresented: $confirmarParada, titleVisibility: .visible) {
+                            Button("Parar de repetir", role: .destructive, action: pararDeRepetir)
+                        } message: {
+                            Text("As tarefas já criadas serão mantidas. As alterações desta ficha serão descartadas.")
+                        }
                 }
                 if let t = c.tarefa, !c.editandoRepeticao {
                     Button(c.repeticao != nil ? "Excluir só este dia" : t.meeting ? "Excluir reunião" : "Excluir tarefa",

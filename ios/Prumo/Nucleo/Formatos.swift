@@ -4,7 +4,7 @@ import Foundation
 // Os textos seguem os do PWA (app.js), para o app dizer as coisas do mesmo jeito.
 
 let SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"]
-let SEMANA_INICIAL = ["D", "S", "T", "Q", "Q", "S", "S"]
+let SEMANA_CURTA = SEMANA.map { String($0.prefix(3)) }
 let MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 
 enum Datas {

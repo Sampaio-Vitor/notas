@@ -2,13 +2,20 @@ import XCTest
 
 /// Com o servidor local de teste (porta 4330, vitor/teste): segurar uma tarefa no Backlog entra
 /// direto no modo de seleção com ela marcada, sem abrir a ficha (app.js: pressionar 450 ms).
+@MainActor
 final class BacklogUITests: XCTestCase {
     func testSegurarSeleciona() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-servidor", "http://localhost:4330", "-entrar", "vitor:teste", "-abrir", "prumo://backlog"]
+        continueAfterFailure = false
+        app.launchArguments = ["-servidor", "http://localhost:4330", "-entrar", "vitor:teste",
+                               "-notificacoes-perguntadas", "YES", "-abrir", "prumo://backlog"]
         app.launch()
+        let busca = app.searchFields["Buscar tarefa"]
+        guard busca.waitForExistence(timeout: 15) else { throw XCTSkip("Sem servidor de teste local") }
+        busca.tap()
+        busca.typeText("Planejar\n")
         let linha = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Planejar férias'")).firstMatch
-        guard linha.waitForExistence(timeout: 15) else { throw XCTSkip("Sem a tarefa de teste no servidor local") }
+        XCTAssertTrue(linha.waitForExistence(timeout: 5))
         linha.press(forDuration: 0.8)
         XCTAssertTrue(app.staticTexts["1 selecionada"].waitForExistence(timeout: 3), "Não entrou na seleção")
         XCTAssertTrue(app.buttons["Mover 1 para hoje"].exists)

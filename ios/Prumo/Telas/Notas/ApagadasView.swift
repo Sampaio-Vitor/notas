@@ -11,6 +11,7 @@ struct ApagadasView: View {
     var body: some View {
         let lista = loja.notasApagadas
         List {
+            FaixaStatus()
             Text("Depois de \(TRASH_DAYS) dias somem de vez.")
                 .font(.subheadline).foregroundStyle(Color.secundario)
                 .listRowBackground(Color.clear)
@@ -67,6 +68,7 @@ struct ApagadasView: View {
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { deVez = m } label: { Label("Apagar de vez", systemImage: "trash") }
+                .tint(.red)
         }
     }
 

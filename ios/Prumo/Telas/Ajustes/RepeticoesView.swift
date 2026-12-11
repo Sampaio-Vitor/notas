@@ -21,6 +21,7 @@ struct RepeticoesView: View {
         let grupos = secoes.map { s in (titulo: s.name, cor: corDaSecao(s.id, em: secoes), itens: ordenar(linhas.filter { $0.r.section == s.id })) }
             + [(titulo: "Sem seção", cor: Color(hex: "#8e8e93"), itens: ordenar(linhas.filter { !ids.contains($0.r.section) }))]
         List {
+            FaixaStatus()
             if linhas.isEmpty {
                 VStack(spacing: 6) {
                     Text("Nenhuma tarefa se repete.").foregroundStyle(Color.secundario)

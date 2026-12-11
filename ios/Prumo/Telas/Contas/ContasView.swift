@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// A aba Contas (app.js: viewContas, viewAgendadas): um mês com o que falta pagar, escolhido
-/// na faixa de meses, e a projeção dos próximos 12 meses. O cadastro inteiro fica em
-/// Ajustes → Todas as contas.
+/// na faixa de meses, e a projeção dos próximos 12 meses. O catálogo também abre em Ajustes.
 struct ContasView: View {
     @Environment(Loja.self) private var loja
     @State private var segmento: Segmento = .mes
@@ -60,14 +59,15 @@ struct ContasView: View {
                 Button("Este mês") { withAnimation { mes = atual } }
             }
         }
-        if segmento == .mes {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Adicionar conta", systemImage: "plus") { nova() }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            NavigationLink { TodasContasView() } label: {
+                Label("Todas as contas", systemImage: "list.bullet")
             }
+            Button("Adicionar conta", systemImage: "plus") { nova() }
         }
     }
 
-    private func nova() { folha = .nova(mes) }
+    private func nova() { folha = .nova(segmento == .mes ? mes : atual) }
     private func editar(_ b: LinhaConta) { folha = .editar(b.id, false) }
     private func pedirExclusao(_ b: LinhaConta) {
         excluir = loja.contasTalvez("exclusao(\(js(b.id)), false)")
@@ -99,12 +99,7 @@ struct ContasView: View {
         let reais = d.aPagar.count + d.pagas.count
         if reais == 0 && d.previstas.isEmpty && d.acumulando.isEmpty {
             Section {
-                VStack(spacing: 14) {
-                    Text("Nenhuma conta em \(MESES[Datas.mes(mes) - 1]).").foregroundStyle(Color.secundario)
-                    Button("Adicionar conta") { nova() }
-                        .buttonStyle(.glassProminent).tint(.amarelo).foregroundStyle(.black)
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 28)
+                Vazio(texto: "Nenhuma conta em \(MESES[Datas.mes(mes) - 1]).")
             }
             .listRowBackground(Color.clear)
         } else {
@@ -112,10 +107,10 @@ struct ContasView: View {
                 Section { Total(rotulo: "Previsto", valor: d.falta + d.previsto) }.listRowBackground(Color.clear)
             } else if reais > 0 {
                 Section {
-                    Total(rotulo: d.falta > 0 ? "Falta pagar" : "Tudo pago", valor: d.falta)
+                    Total(rotulo: d.tituloSaldo, valor: d.falta)
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: Double(d.pagas.count), total: Double(reais)).tint(.amarelo)
-                        Text("\(d.pagas.count) de \(reais) pagas").font(.footnote).foregroundStyle(Color.secundario)
+                        Text("\(d.pagas.count) de \(reais) \(reais == 1 ? "paga" : "pagas")").font(.footnote).foregroundStyle(Color.secundario)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -130,20 +125,22 @@ struct ContasView: View {
                 Section {
                     ForEach(d.previstas) { linhaMes($0, prevista: true) }
                 } header: { Cabecalho(titulo: "Previstas") } footer: {
-                    Text("Contas que se repetem entram aqui quando \(MESES[Datas.mes(mes) - 1]) chegar. Já dá para marcar como paga\(porSessao ? ", menos as cobradas por sessão" : ""). Toque numa para ajustar ou excluir.")
+                    Text(porSessao
+                         ? "Contas por sessão podem ser marcadas como pagas em \(MESES[Datas.mes(mes) - 1]). As de valor fixo já podem ser pagas."
+                         : "Estas contas já podem ser marcadas como pagas. Toque numa para ajustar ou excluir.")
                 }
             }
             if !d.acumulando.isEmpty {
                 Section {
                     ForEach(d.acumulando) { b in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        LinhaComValor {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(b.text)
                                 Text(b.progresso).font(.footnote).foregroundStyle(Color.secundario)
                                 Text("Vence em \(b.pagaEm)").font(.footnote).foregroundStyle(Color.amarelo)
                             }
-                            Spacer()
-                            Text(dinheiro(b.amount)).font(.subheadline).monospacedDigit()
+                        } valor: {
+                            ValorConta(centavos: b.amount).font(.subheadline)
                         }
                         .padding(.leading, 36)
                     }
@@ -160,15 +157,19 @@ struct ContasView: View {
     private func linhaMes(_ b: LinhaConta, prevista: Bool = false) -> some View {
         LinhaContaView(conta: b, meta: prevista ? metaPrevista(b) : metaMes(b), alternar: { loja.contasAlternar(b.id) }, editar: { editar(b) })
             .swipeActions(edge: .leading) {
-                Button(b.done ? "Desmarcar" : "Paga", systemImage: b.done ? "arrow.uturn.backward" : "checkmark") { loja.contasAlternar(b.id) }
-                    .tint(b.done ? .gray : .amarelo)
+                if b.pagavel {
+                    Button(b.done ? "Desmarcar" : "Paga", systemImage: b.done ? "arrow.uturn.backward" : "checkmark") { loja.contasAlternar(b.id) }
+                        .tint(b.done ? .gray : .amarelo)
+                }
             }
             .swipeActions(edge: .trailing) {
                 Button("Excluir", systemImage: "trash") { pedirExclusao(b) }.tint(.red)
                 Button("Editar", systemImage: "pencil") { editar(b) }.tint(.gray)
             }
             .contextMenu {
-                Button(b.done ? "Desmarcar como paga" : "Marcar como paga", systemImage: b.done ? "circle" : "checkmark.circle") { loja.contasAlternar(b.id) }
+                if b.pagavel {
+                    Button(b.done ? "Desmarcar como paga" : "Marcar como paga", systemImage: b.done ? "circle" : "checkmark.circle") { loja.contasAlternar(b.id) }
+                }
                 Button("Editar…", systemImage: "pencil") { editar(b) }
                 Divider()
                 Button("Excluir…", systemImage: "trash", role: .destructive) { pedirExclusao(b) }
@@ -177,10 +178,11 @@ struct ContasView: View {
 
     /// Vencimento (vermelho quando passou) e, se não for mensal, o ritmo em amarelo (app.js: dueMeta).
     private func metaMes(_ b: LinhaConta) -> [Text] {
-        let dia = Datas.dia(loja.hoje)
-        let atrasada = b.due > 0 && !b.done && (mes < atual || (mes == atual && b.due < dia))
+        let atrasada = b.atrasada
         var linhas: [Text] = []
-        let venc = b.due > 0 && !b.done ? "\(atrasada ? "Venceu" : "Vence") dia \(b.due)" : ""
+        let venc = b.done ? "" : b.due > 0
+            ? "\(atrasada ? "Venceu" : "Vence") dia \(b.due)"
+            : (atrasada ? "Pendente · sem dia definido" : "Sem dia definido")
         if !venc.isEmpty || b.ritmo > 1 {
             let v = Text(venc).foregroundStyle(atrasada ? Color.atrasado : Color.secundario)
             let r = Text(b.ritmo > 1 ? b.ritmoTexto : "").italic().foregroundStyle(Color.amarelo)
@@ -195,7 +197,7 @@ struct ContasView: View {
     private func metaPrevista(_ b: LinhaConta) -> [Text] {
         var t = Text(b.due > 0 ? "Dia \(b.due)" : "Sem dia").foregroundStyle(Color.secundario)
         if b.ritmo > 1 { t = Text("\(t)\(Text(" · ").foregroundStyle(Color.secundario))\(Text(b.ritmoTexto).italic().foregroundStyle(Color.amarelo))") }
-        let resto = [b.calculo, b.cartao].filter { !$0.isEmpty }
+        let resto = [b.calculo, b.cartao, b.pagavel ? "" : "Pagamento no mês da cobrança"].filter { !$0.isEmpty }
         if !resto.isEmpty { t = Text("\(t)\(Text(" · " + resto.joined(separator: " · ")).foregroundStyle(Color.secundario))") }
         return [t]
     }
@@ -208,7 +210,7 @@ struct ContasView: View {
             Section {
                 VStack(spacing: 6) {
                     Text("Nenhuma conta se repete.").foregroundStyle(Color.secundario)
-                    Text("Ao criar uma conta, escolha Repetir.").font(.footnote).foregroundStyle(Color.secundario)
+                    Text("Toque em + e escolha Repetir.").font(.footnote).foregroundStyle(Color.secundario)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 28)
             }
@@ -219,10 +221,16 @@ struct ContasView: View {
                     Button { abrir(m.month) } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text(nomeMes(m.month, hoje: loja.hoje)).font(.body.weight(.semibold))
-                                    Spacer()
-                                    if !m.items.isEmpty { Text(dinheiro(m.total)).monospacedDigit() }
+                                ViewThatFits(in: .horizontal) {
+                                    HStack {
+                                        Text(nomeMes(m.month, hoje: loja.hoje)).font(.body.weight(.semibold)).fixedSize()
+                                        Spacer(minLength: 8)
+                                        if !m.items.isEmpty { Text(dinheiro(m.total)).monospacedDigit().fixedSize() }
+                                    }
+                                    VStack(alignment: .leading) {
+                                        Text(nomeMes(m.month, hoje: loja.hoje)).font(.body.weight(.semibold))
+                                        if !m.items.isEmpty { ValorConta(centavos: m.total) }
+                                    }
                                 }
                                 resumo(m).font(.footnote).lineLimit(2)
                             }
@@ -337,7 +345,7 @@ private struct ChipMes: View {
         Text(cap(String(MESES[Datas.mes(mes) - 1].prefix(3))))
             .font(.subheadline.weight(aberto ? .semibold : .regular))
             .foregroundStyle(aberto ? Color.black : atual ? Color.amarelo : Color.white)
-            .frame(minWidth: 26, minHeight: 36)
+            .frame(minWidth: 26, minHeight: 44)
             .padding(.horizontal, 14)
             .background(Capsule().fill(aberto ? Color.amarelo : Color.grupo))
             .overlay(Capsule().strokeBorder(Color.amarelo.opacity(atual && !aberto ? 0.6 : 0), lineWidth: 1.5))
@@ -352,6 +360,14 @@ private struct ChipMes: View {
     }
 }
 
+/// Mantém reais e centavos juntos mesmo quando a fonte está ampliada.
+struct ValorConta: View {
+    var centavos: Int
+    var body: some View {
+        Text(dinheiro(centavos)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+    }
+}
+
 /// O total grande do topo do mês.
 private struct Total: View {
     var rotulo: String
@@ -359,11 +375,30 @@ private struct Total: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(rotulo).font(.subheadline).foregroundStyle(Color.secundario)
-            Text(dinheiro(valor)).font(.system(size: 38, weight: .bold)).monospacedDigit()
+            ValorConta(centavos: valor).font(.largeTitle.bold())
                 .contentTransition(.numericText()).animation(.default, value: valor)
         }
         .padding(.top, 4)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct LinhaComValor<Descricao: View, Valor: View>: View {
+    @Environment(\.dynamicTypeSize) private var tamanho
+    @ViewBuilder var descricao: () -> Descricao
+    @ViewBuilder var valor: () -> Valor
+
+    var body: some View {
+        if tamanho.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) { descricao(); valor() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                descricao()
+                Spacer(minLength: 0)
+                valor().layoutPriority(1)
+            }
+        }
     }
 }
 
@@ -380,16 +415,16 @@ struct LinhaContaView: View {
                 BotaoMarca(feito: conta.done, rotulo: conta.text, acao: alternar)
                     .accessibilityLabel("\(conta.done ? "Desmarcar" : "Marcar como paga") \(conta.text)")
             } else {
-                Color.clear.frame(width: 36, height: 36)
+                Color.clear.frame(width: 44, height: 44)
             }
             Button(action: editar) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                LinhaComValor {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(conta.text).foregroundStyle(conta.done ? Color.secundario : .white)
                         ForEach(Array(meta.enumerated()), id: \.offset) { $0.element.font(.footnote) }
                     }
-                    Spacer(minLength: 8)
-                    Text(dinheiro(conta.amount)).font(.subheadline).monospacedDigit()
+                } valor: {
+                    ValorConta(centavos: conta.amount).font(.subheadline)
                         .foregroundStyle(conta.done ? Color.secundario : .white)
                 }
                 .contentShape(Rectangle())

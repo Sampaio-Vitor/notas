@@ -7,7 +7,7 @@ struct SecaoSheet: View {
     @Environment(Loja.self) private var loja
     @Environment(\.dismiss) private var fechar
     @State private var nome = ""
-    @State private var carregado = false
+    @State private var inicial: String?
     @State private var excluir = false
     @FocusState private var foco: Bool
 
@@ -16,6 +16,7 @@ struct SecaoSheet: View {
         let podeExcluir = id != nil && secoes.count > 1 && secoes.contains { $0.id == id }
         NavigationStack {
             Form {
+                FaixaStatus()
                 Section {
                     TextField("Nome da seção", text: $nome)
                         .focused($foco)
@@ -34,21 +35,16 @@ struct SecaoSheet: View {
             .fundoPrumo()
             .navigationTitle(id == nil ? "Nova seção" : "Editar seção")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { fechar() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("OK", action: salvar).fontWeight(.semibold)
-                        .disabled(nome.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
+            .acoesDeEdicao(alterado: inicial != nil && nome != inicial,
+                           podeSalvar: !nome.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, salvar: salvar)
             .navigationDestination(isPresented: $excluir) {
                 if let id { ExcluirSecaoView(id: id, aoTerminar: { fechar() }) }
             }
         }
         .presentationDetents([.medium, .large])
         .onAppear {
-            guard !carregado else { return }
-            carregado = true
+            guard inicial == nil else { return }
+            defer { inicial = nome }
             if let id { nome = secoes.first { $0.id == id }?.name ?? "" }
             foco = true
         }
@@ -69,7 +65,7 @@ struct SecaoSheet: View {
     private func tentarExcluir() {
         guard let id else { return }
         let itens = loja.ajustesItensDaSecao(id)
-        if itens.tarefas.isEmpty && itens.repeticoes.isEmpty {
+        if itens.tarefas.isEmpty && itens.repeticoes.isEmpty && itens.notas.isEmpty {
             loja.ajustesExcluirSecao(id, para: nil)
             fechar()
         } else {
@@ -89,9 +85,10 @@ struct ExcluirSecaoView: View {
     var body: some View {
         let outras = loja.secoes.filter { $0.id != id }
         let itens = loja.ajustesItensDaSecao(id)
-        let total = itens.tarefas.count + itens.repeticoes.count
+        let total = itens.tarefas.count + itens.repeticoes.count + itens.notas.count
         let oque = [itens.tarefas.isEmpty ? "" : plural(itens.tarefas.count, "tarefa", "tarefas"),
-                    itens.repeticoes.isEmpty ? "" : plural(itens.repeticoes.count, "repetição", "repetições")]
+                    itens.repeticoes.isEmpty ? "" : plural(itens.repeticoes.count, "repetição", "repetições"),
+                    itens.notas.isEmpty ? "" : plural(itens.notas.count, "nota", "notas")]
             .filter { !$0.isEmpty }.joined(separator: " e ")
         let escolhida = destino ?? outras.first?.id
         Form {
@@ -133,10 +130,11 @@ struct ExcluirSecaoView: View {
 }
 
 extension Loja {
-    /// As tarefas e repetições de uma seção (app.js: deleteSectionSheet).
-    func ajustesItensDaSecao(_ id: String) -> (tarefas: [String], repeticoes: [String]) {
+    /// As tarefas, repetições e notas de uma seção (app.js: deleteSectionSheet).
+    func ajustesItensDaSecao(_ id: String) -> (tarefas: [String], repeticoes: [String], notas: [String]) {
         (ler("live(state, 'tasks').filter(x => x.section === \(js(id))).map(x => x.id)", [String]()),
-         ler("live(state, 'repeats').filter(x => x.section === \(js(id))).map(x => x.id)", [String]()))
+         ler("live(state, 'repeats').filter(x => x.section === \(js(id))).map(x => x.id)", [String]()),
+         ler("live(state, 'memos').filter(x => x.section === \(js(id))).map(x => x.id)", [String]()))
     }
 
     /// Exclui a seção num lote só, levando o que há nela para `destino`. Sem Desfazer, como no
@@ -146,9 +144,11 @@ extension Loja {
         let nome = nomeDaSecao(id)
         var ops: [Op] = []
         if let destino {
+            guard destino != id, secoes.contains(where: { $0.id == destino }) else { return }
+            ops += itens.notas.map { Op("memos", $0, ["section": .s(destino)]) }
             ops += itens.tarefas.map { Op("tasks", $0, ["section": .s(destino)]) }
             ops += itens.repeticoes.map { Op("repeats", $0, ["section": .s(destino)]) }
-        }
+        } else if !itens.tarefas.isEmpty || !itens.repeticoes.isEmpty || !itens.notas.isEmpty { return }
         ops.append(Op("sections", id, ["deleted": true]))
         commit(ops)
         avisar("Seção \(nome) excluída.")

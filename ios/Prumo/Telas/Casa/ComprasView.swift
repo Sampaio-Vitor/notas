@@ -43,7 +43,7 @@ struct ComprasView: View {
         .animation(.default, value: p.inCart)
         .navigationTitle("Compras")
         .sheet(item: Binding(get: { editando.map(IdTexto.init) }, set: { editando = $0?.id })) { e in
-            ItemSheet(id: e.id).presentationDetents([.height(260)])
+            ItemSheet(id: e.id).presentationDetents([.medium, .large])
         }
     }
 
@@ -98,13 +98,13 @@ struct ComprasView: View {
                 .tint(.amarelo)
         }
         .swipeActions(edge: .trailing) {
-            Button("Remover", systemImage: "trash", role: .destructive) { loja.removerItem(i.id) }
+            Button("Remover", systemImage: "trash", role: .destructive) { loja.removerItem(i.id) }.tint(.red)
         }
         .contextMenu {
             Button(i.done ? "Tirar do carrinho" : "Pôr no carrinho", systemImage: "cart") { loja.alternarCarrinho(i.id) }
             Button("Editar…", systemImage: "pencil") { editando = i.id }
             Divider()
-            Button("Remover da lista", systemImage: "trash", role: .destructive) { loja.removerItem(i.id) }
+            Button("Remover da lista", systemImage: "trash", role: .destructive) { loja.removerItem(i.id) }.tint(.red)
         }
     }
 }
@@ -115,11 +115,12 @@ struct ItemSheet: View {
     @Environment(Loja.self) private var loja
     @Environment(\.dismiss) private var fechar
     @State private var texto = ""
-    @State private var carregado = false
+    @State private var inicial: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                FaixaStatus()
                 TextField("Item", text: $texto).onSubmit(salvar)
                 Section {
                     Button("Remover da lista", role: .destructive) { loja.removerItem(id); fechar() }
@@ -129,13 +130,11 @@ struct ItemSheet: View {
             .fundoPrumo()
             .navigationTitle("Editar item")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { fechar() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Salvar", action: salvar) }
-            }
+            .acoesDeEdicao(alterado: inicial != nil && texto != inicial,
+                           podeSalvar: !texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, salvar: salvar)
             .onAppear {
-                guard !carregado else { return }
-                carregado = true
+                guard inicial == nil else { return }
+                defer { inicial = texto }
                 texto = loja.lerTexto("state.shopping[\(js(id))]?.text || ''")
             }
         }
@@ -144,7 +143,8 @@ struct ItemSheet: View {
 
     private func salvar() {
         let t = texto.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if !t.isEmpty { loja.commit("shopping", id, ["text": .s(String(t.prefix(200)))]) }
+        guard !t.isEmpty else { return }
+        loja.commit("shopping", id, ["text": .s(String(t.prefix(200)))])
         fechar()
     }
 }

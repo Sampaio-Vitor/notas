@@ -192,18 +192,26 @@ struct AcoesListas {
     }
 
     func moverParaHoje(_ ids: [String]) {
-        let o = ops("hjParaHoje(\(js(ids)), \(js(loja.hoje)))")
-        guard !o.isEmpty else { return }
-        loja.commit(o)
-        let n = o.filter { $0.collection == "tasks" }.count
-        loja.avisar(n == 1 ? "Tarefa movida para hoje." : "\(n) tarefas movidas para hoje.")
+        mover(ids, paraHoje: true)
     }
 
     func moverParaBacklog(_ id: String) {
-        let o = ops("hjParaBacklog(\(js(id)))")
-        guard !o.isEmpty else { return }
-        loja.commit(o)
-        loja.avisar("Tarefa movida para o Backlog.")
+        mover([id], paraHoje: false)
+    }
+
+    /// A inversa guarda apenas os campos que o movimento altera, inclusive em lote.
+    private func mover(_ ids: [String], paraHoje: Bool) {
+        guard let primeiro = ids.first else { return }
+        let operacoes = ops(paraHoje ? "hjParaHoje(\(js(ids)), \(js(loja.hoje)))" : "hjParaBacklog(\(js(primeiro)))")
+        let inversa = operacoes.filter { $0.collection == "tasks" }.compactMap { op -> Op? in
+            guard let t = loja.listasTarefa(op.id) else { return nil }
+            return Op("tasks", t.id, ["date": .s(t.date), "done": .b(t.done), "repeat": .s(t.repeat)])
+        }
+        guard !inversa.isEmpty else { return }
+        loja.commit(operacoes)
+        let n = inversa.count
+        let texto = paraHoje ? (n == 1 ? "Tarefa movida para hoje." : "\(n) tarefas movidas para hoje.") : "Tarefa movida para o Backlog."
+        loja.avisar(texto) { [weak loja] in loja?.commit(inversa) }
     }
 
     func excluir(_ ids: [String]) {

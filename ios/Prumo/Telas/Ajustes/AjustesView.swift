@@ -49,7 +49,7 @@ struct AjustesView: View {
                 }
             }
         }
-        .overlay(alignment: .bottom) { AvisoView() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { AvisoView() }
         .sheet(item: $editando) { SecaoSheet(id: $0.id) }
         .sheet(item: $excluindo) { s in
             NavigationStack { ExcluirSecaoView(id: s.id ?? "", aoTerminar: { excluindo = nil }) }
@@ -82,9 +82,9 @@ struct AjustesView: View {
                     Text(servidor).font(.footnote).foregroundStyle(Color.secundario).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
-                Image(systemName: loja.online ? "checkmark.icloud" : "icloud.slash")
+                Image(systemName: loja.online ? (loja.pendentes > 0 ? "arrow.triangle.2.circlepath.icloud" : "checkmark.icloud") : "icloud.slash")
                     .foregroundStyle(loja.online ? Color.secundario : Color.atrasado)
-                    .accessibilityLabel(loja.online ? "Sincronizado" : "Sem conexão")
+                    .accessibilityLabel(loja.online ? (loja.pendentes > 0 ? "Sincronizando" : "Sincronizado") : "Sem conexão")
             }
             .padding(.vertical, 4)
             Button(role: .destructive) {
@@ -185,7 +185,7 @@ struct AjustesView: View {
 
     private func excluir(_ s: Secao) {
         let itens = loja.ajustesItensDaSecao(s.id)
-        if itens.tarefas.isEmpty && itens.repeticoes.isEmpty {
+        if itens.tarefas.isEmpty && itens.repeticoes.isEmpty && itens.notas.isEmpty {
             loja.ajustesExcluirSecao(s.id, para: nil)
         } else {
             excluindo = SecaoAberta(id: s.id)
