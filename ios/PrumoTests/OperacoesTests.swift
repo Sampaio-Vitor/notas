@@ -61,6 +61,34 @@ struct OperacoesTests {
         #expect(recusadas == "[]")
     }
 
+    @Test func moverEntreSecoesEDesfazer() throws {
+        let acoes = AcoesListas(loja: loja)
+        let hoje = loja.hoje, amanha = Datas.somar(hoje, dias: 1)
+        loja.commit("repeats", "rp", ["text": .s("Academia"), "section": .s("s0"), "time": .s("09:00"),
+                                     "days": .s("0123456"), "weeks": .i(1), "start": .s(hoje)])
+        let atual = try #require(tarefas(hoje).first)
+        acoes.moverParaSecao(atual.id, "s0")
+        #expect(loja.aviso == nil)
+
+        // Hoje a mudança acompanha a repetição, inclusive ao desfazer.
+        acoes.moverParaSecao(atual.id, "s1")
+        #expect(tarefas(hoje).first?.section == "s1")
+        #expect(tarefas(amanha).first?.section == "s1")
+        let desfazer = try #require(loja.aviso?.desfazer)
+        desfazer()
+        #expect(tarefas(hoje).first?.section == "s0")
+        let prevista = try #require(tarefas(amanha).first)
+        #expect(prevista.section == "s0")
+
+        // Uma ocorrência futura muda sozinha e mantém o horário e o vínculo.
+        acoes.moverParaSecao(prevista.id, "s1")
+        let movida = try #require(tarefas(amanha).first)
+        #expect(movida.id == prevista.id && movida.section == "s1")
+        #expect(movida.time == "09:00" && movida.repeat == "rp")
+        #expect(tarefas(Datas.somar(amanha, dias: 1)).first?.section == "s0")
+        #expect(recusadas == "[]")
+    }
+
     @Test func excluirEDesfazerTarefa() throws {
         let c = try #require(loja.contextoTarefa(quando: "today", hoje: hoje))
         var f = c.inicial; f.texto = "Apagar isto"

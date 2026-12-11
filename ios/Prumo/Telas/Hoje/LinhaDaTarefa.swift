@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Uma tarefa na lista, com os passos logo abaixo quando estão abertos (app.js: taskRow).
 /// Num `List`, cada passo e o campo "Passo" viram linhas próprias.
@@ -347,9 +348,9 @@ struct LinhaAfazerHoje: View {
     }
 }
 
-/// Grupos por seção (só as que têm tarefa), com a bolinha de cor e a contagem; as tarefas
+/// Grupos por seção, com a bolinha de cor e a contagem; as tarefas
 /// cuja seção não existe mais ficam em "Sem seção" (app.js: sectionGroups, orphanGroup).
-/// Soltar uma tarefa arrastada no cabeçalho a leva para aquela seção.
+/// As seções vazias só aparecem durante o arraste de uma tarefa do dia.
 struct GruposPorSecao: View {
     var linhas: [LinhaDia]
     var contagem: ([LinhaDia]) -> String
@@ -361,14 +362,13 @@ struct GruposPorSecao: View {
     var body: some View {
         let secoes = loja.secoes
         let ids = Set(secoes.map(\.id))
+        let arrastando = backlog ? nil : estado.arrastando
         ForEach(secoes) { s in
             let lista = estado.ordenar(linhas.filter { $0.t.section == s.id })
-            if !lista.isEmpty {
-                Section {
-                    ForEach(lista) { l in LinhasDaTarefa(linha: l, atraso: atraso(l.t), backlog: backlog) }
-                } header: {
-                    CabecalhoSoltar(titulo: s.name, contagem: contagem(lista), cor: corDaSecao(s.id, em: secoes), secao: s.id)
-                }
+            if !lista.isEmpty || arrastando != nil {
+                GrupoDaSecao(secao: s, cor: corDaSecao(s.id, em: secoes), lista: lista,
+                             contagem: lista.isEmpty ? "" : contagem(lista), atraso: atraso, backlog: backlog,
+                             recebe: arrastando != nil && !lista.contains { $0.id == arrastando })
             }
         }
         let orfas = estado.ordenar(linhas.filter { !ids.contains($0.t.section) })
@@ -382,26 +382,90 @@ struct GruposPorSecao: View {
     }
 }
 
-/// Cabeçalho de seção que recebe uma tarefa arrastada.
-struct CabecalhoSoltar: View {
-    var titulo: String
-    var contagem: String
+/// O cabeçalho, as linhas (inclusive passos) e o espaço vazio recebem o mesmo arraste.
+private struct GrupoDaSecao: View {
+    var secao: Secao
     var cor: Color
-    var secao: String
+    var lista: [LinhaDia]
+    var contagem: String
+    var atraso: (Tarefa) -> String
+    var backlog: Bool
+    var recebe: Bool
     @Environment(Loja.self) private var loja
     @State private var alvo = false
 
     var body: some View {
-        Cabecalho(titulo: titulo, contagem: contagem, cor: cor)
-            .padding(.vertical, 4).padding(.horizontal, 6)
-            .background(alvo ? Color.amarelo.opacity(0.18) : .clear, in: .rect(cornerRadius: 8))
-            .padding(.horizontal, -6)
-            .dropDestination(for: String.self) { ids, _ in
-                guard let id = ids.first else { return false }
-                AcoesListas(loja: loja).moverParaSecao(id, secao)
-                EstadoListas.shared.soltou()
-                return true
-            } isTargeted: { alvo = $0 }
+        let destaque = recebe && alvo
+        Section {
+            if lista.isEmpty {
+                Text("Solte aqui")
+                    .font(.subheadline).foregroundStyle(destaque ? Color.amarelo : .secundario)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .overlay { destino }
+            }
+            ForEach(lista) { l in
+                LinhasDaTarefa(linha: l, atraso: atraso(l.t), backlog: backlog)
+                    .overlay { destino }
+            }
+        } header: {
+            Cabecalho(titulo: secao.name, contagem: contagem, cor: cor)
+                .padding(.vertical, 4).padding(.horizontal, 6)
+                .background(destaque ? Color.amarelo.opacity(0.18) : .clear, in: .rect(cornerRadius: 8))
+                .padding(.horizontal, -6)
+                .overlay { destino }
+        }
+        .listRowBackground(destaque ? Color.amarelo.opacity(0.18) : nil)
+    }
+
+    @ViewBuilder private var destino: some View {
+        if recebe {
+            DestinoSecao(alvo: $alvo) { id in
+                AcoesListas(loja: loja).moverParaSecao(id, secao.id)
+            }
+            .padding(.vertical, -12).padding(.horizontal, -16)
+        }
+    }
+}
+
+/// A List intercepta o onDrop do SwiftUI. Durante o arraste, a superfície da linha
+/// recebe a soltura diretamente pelo UIKit, sem interferir nos toques fora do arraste.
+private struct DestinoSecao: UIViewRepresentable {
+    @Binding var alvo: Bool
+    var mover: (String) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let vista = UIView()
+        vista.addInteraction(UIDropInteraction(delegate: context.coordinator))
+        return vista
+    }
+    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.destino = self }
+    func makeCoordinator() -> Coordenador { Coordenador(self) }
+
+    final class Coordenador: NSObject, UIDropInteractionDelegate {
+        var destino: DestinoSecao
+        init(_ destino: DestinoSecao) { self.destino = destino }
+
+        func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
+            session.localDragSession != nil && EstadoListas.shared.arrastando != nil
+        }
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: any UIDropSession) {
+            destino.alvo = true
+        }
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
+            UIDropProposal(operation: .move)
+        }
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: any UIDropSession) {
+            destino.alvo = false
+        }
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: any UIDropSession) {
+            // O sistema também pode cancelar sem o dedo sair da seção.
+            destino.alvo = false
+        }
+        func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
+            guard let id = EstadoListas.shared.arrastando else { return }
+            destino.mover(id)
+            EstadoListas.shared.soltou()
+        }
     }
 }
 

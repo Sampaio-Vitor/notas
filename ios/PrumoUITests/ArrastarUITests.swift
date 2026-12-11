@@ -1,11 +1,70 @@
 import XCTest
 
 /// Com o servidor local de teste (porta 4330, vitor/teste, token MCP de teste): arrastar uma
-/// tarefa em Hoje mostra hoje e os próximos 6 dias no topo; soltar no dia seguinte a leva para
-/// lá, e soltar fora de um dia só tira a faixa.
+/// tarefa entre seções ou para outro dia. Soltar fora dos destinos só tira a faixa.
 /// Roda à mão no iPhone 17 Pro (a faixa só existe durante o arraste, então o ponto de soltar
 /// é uma posição fixa da tela): `xcodebuild test -scheme PrumoUI`.
+@MainActor
 final class ArrastarUITests: XCTestCase {
+    /// Usa um dia livre para as seções terem as mesmas posições a cada execução.
+    private func abrirDiaComDuasSecoes(passos: Bool = false) throws -> (XCUIApplication, String) {
+        continueAfterFailure = false
+        var dia = ""
+        for i in 7...60 {
+            let data = chave(Date().addingTimeInterval(86400 * Double(i)))
+            guard let resposta = mcp("tarefas_dia", #"{"data":"\#(data)"}"#) else {
+                throw XCTSkip("Sem o servidor local de teste")
+            }
+            if resposta.contains(#""secoes":[]"#) { dia = data; break }
+        }
+        XCTAssertFalse(dia.isEmpty)
+        _ = mcp("tarefa_criar", #"{"texto":"Trocar de seção","quando":"\#(dia)","secao":"Pessoal"}"#)
+        let lista = passos ? #"["Primeiro passo","Segundo passo","Terceiro passo"]"# : "[]"
+        _ = mcp("tarefa_criar", #"{"texto":"Outra tarefa","quando":"\#(dia)","secao":"Trabalho","horario":"09:00","passos":\#(lista)}"#)
+        let app = XCUIApplication()
+        app.launchArguments = ["-servidor", "http://localhost:4330", "-entrar", "vitor:teste",
+                               "-notificacoes-perguntadas", "YES", "-abrir", "prumo://hoje/\(dia)"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Trocar de seção"].waitForExistence(timeout: 15))
+        return (app, dia)
+    }
+
+    func testArrastarParaOutraSecaoEmHoje() throws {
+        let (app, dia) = try abrirDiaComDuasSecoes(passos: true)
+        app.buttons["Mostrar passos, 0 de 3 feitos"].tap()
+        let centro = CGVector(dx: 0.5, dy: 0.5)
+        let alvo = app.staticTexts["Terceiro passo"].coordinate(withNormalizedOffset: centro)
+        app.buttons["Trocar de seção"].coordinate(withNormalizedOffset: centro)
+            .press(forDuration: 0.6, thenDragTo: alvo, withVelocity: .default, thenHoldForDuration: 1)
+        XCTAssertTrue(app.staticTexts["Movida para Trabalho."].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.staticTexts["Pessoal"].exists)
+        let gravada = mcp("tarefas_dia", #"{"data":"\#(dia)"}"#)
+        XCTAssertTrue(gravada?.contains(#""texto":"Trocar de seção","secao":"Trabalho""#) == true)
+    }
+
+    func testArrastarEntreSecoesNoCalendario() throws {
+        let (app, _) = try abrirDiaComDuasSecoes()
+        let tarefa = app.buttons["Trocar de seção"]
+        app.buttons["Calendário"].tap()
+        XCTAssertTrue(app.buttons["Próximos dias"].waitForExistence(timeout: 5))
+        let outra = app.buttons["Outra tarefa"]
+        let centro = CGVector(dx: 0.5, dy: 0.5)
+        let origem = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: tarefa.frame.midX, dy: tarefa.frame.midY))
+        // A própria linha recebe a tarefa, longe do cabeçalho.
+        tarefa.coordinate(withNormalizedOffset: centro)
+            .press(forDuration: 0.6, thenDragTo: outra.coordinate(withNormalizedOffset: centro), withVelocity: .default, thenHoldForDuration: 1)
+        XCTAssertTrue(app.staticTexts["Movida para Trabalho."].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.staticTexts["Pessoal"].exists)
+        // Pessoal só reaparece durante o arraste, no lugar em que estava antes.
+        tarefa.coordinate(withNormalizedOffset: centro)
+            .press(forDuration: 0.6, thenDragTo: origem, withVelocity: .default, thenHoldForDuration: 1)
+        XCTAssertTrue(app.staticTexts["Movida para Pessoal."].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Pessoal"].exists)
+        app.buttons["Desfazer"].tap()
+        XCTAssertTrue(app.staticTexts["Pessoal"].waitForNonExistence(timeout: 3))
+    }
+
     func testArrastarParaOutroDia() throws {
         let nome = "Arrastar \(Int(Date().timeIntervalSince1970) % 100000)"
         guard mcp("tarefa_criar", #"{"texto":"\#(nome)","quando":"hoje","secao":"Pessoal"}"#) != nil else {
